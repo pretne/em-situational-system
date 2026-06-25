@@ -86,9 +86,17 @@ class CompletionEngine:
         full = np.array(grid.power_dbm, dtype=float)
         n = len(full)
         rng = np.random.default_rng(seed)
-        mask = rng.random(n) < observation_rate
-        if not mask.any():
-            mask[0] = True
+        existing_observed = np.array(grid.observed_mask, dtype=bool) & (full > -500)
+        if existing_observed.any():
+            candidate_idx = np.where(existing_observed)[0]
+            keep_count = max(1, int(round(len(candidate_idx) * observation_rate)))
+            keep_idx = rng.choice(candidate_idx, size=min(keep_count, len(candidate_idx)), replace=False)
+            mask = np.zeros(n, dtype=bool)
+            mask[keep_idx] = True
+        else:
+            mask = rng.random(n) < observation_rate
+            if not mask.any():
+                mask[0] = True
         return SpectrumGrid(
             freq_bins_hz=grid.freq_bins_hz,
             power_dbm=[float(p) if mask[i] else -999.0 for i, p in enumerate(full)],
@@ -105,7 +113,8 @@ class CompletionEngine:
         full = np.array(grid.power_dbm, dtype=float)
         sparse = self.build_sparse_grid(grid, observation_rate=observation_rate, seed=seed)
         mask = np.array(sparse.observed_mask)
-        unobserved = ~mask
+        valid_full = full > -500
+        unobserved = valid_full & ~mask
         results: dict[str, dict] = {}
         for method in methods:
             try:

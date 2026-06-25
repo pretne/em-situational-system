@@ -12,6 +12,7 @@ from app.models.schemas import (
     DataMode,
     DataSourceInfo,
     DownstreamAlert,
+    JammerModel,
     PredictionRequest,
     ScenarioConfig,
     ScenarioModeStatus,
@@ -28,6 +29,7 @@ from app.services.orbit import (
 from app.services.prediction import PredictionEngine
 from app.services.propagation import PropagationEngine
 from app.services.risk import RiskEngine
+from app.services.real_data import RealObservationRepository
 from app.services.situational import SituationalEngine
 
 
@@ -47,11 +49,12 @@ class SimulationManager:
         self.current_time: datetime | None = None
         self.data_source_service = DataSourceService()
         self.data_sources: list[DataSourceInfo] = []
+        self.real_observations = RealObservationRepository()
         self.mode_paths = {
             DataMode.SIMULATION: "demo_leo_v0.json",
             DataMode.ONLINE: "tle_online_v0.json",
         }
-        self.current_mode = DataMode.SIMULATION
+        self.current_mode = DataMode.ONLINE
         self.current_scenario_path = ""
         self._history: list[SituationalSnapshot] = []
         self._alerts: list[DownstreamAlert] = []
@@ -88,12 +91,70 @@ class SimulationManager:
         )
         return satellites, []
 
+
+    @staticmethod
+    def _source_from_spec(spec) -> str | None:
+        if isinstance(spec, str):
+            return spec
+        if isinstance(spec, dict):
+            return spec.get("source") or spec.get("url") or spec.get("path")
+        return None
+
+    def _merge_external_jammers(self, data: dict, scenario_dir: Path) -> list[DataSourceInfo]:
+        external_sources = data.get("external_sources") or {}
+        spec = external_sources.get("jammers")
+        source = self._source_from_spec(spec)
+        if not source:
+            return []
+        records, info = self.data_source_service.load_records(source, scenario_dir, "jammers")
+        mode = spec.get("mode", "append") if isinstance(spec, dict) else "append"
+        jammers = [JammerModel(**record).model_dump(mode="json") for record in records]
+        if mode == "replace":
+            data["jammers"] = jammers
+        else:
+            data["jammers"] = list(data.get("jammers", [])) + jammers
+        return [info]
+
+    def _load_real_observations(self, scenario_dir: Path) -> tuple[RealObservationRepository, list[DataSourceInfo]]:
+        if not self.scenario:
+            return RealObservationRepository(), []
+        external_sources = self.scenario.external_sources or {}
+        tolerance_sec = external_sources.get("tolerance_sec", 300.0)
+        infos: list[DataSourceInfo] = []
+        spectrum_records = []
+        link_records = []
+
+        spectrum_source = self._source_from_spec(external_sources.get("spectrum_observations"))
+        if spectrum_source:
+            spectrum_records, info = self.data_source_service.load_records(
+                spectrum_source,
+                scenario_dir,
+                "spectrum_observations",
+            )
+            infos.append(info)
+
+        link_source = self._source_from_spec(external_sources.get("link_observations"))
+        if link_source:
+            link_records, info = self.data_source_service.load_records(
+                link_source,
+                scenario_dir,
+                "link_observations",
+            )
+            infos.append(info)
+
+        return RealObservationRepository(
+            spectrum_records=spectrum_records,
+            link_records=link_records,
+            tolerance_sec=float(tolerance_sec) if tolerance_sec is not None else None,
+        ), infos
+
     def load_scenario(self, scenario_path: str | Path, mode: DataMode | None = None) -> ScenarioConfig:
         path = Path(scenario_path)
         if not path.is_absolute():
             path = settings.data_dir / "scenarios" / path
-        with open(path, encoding="utf-8") as handle:
+        with open(path, encoding="utf-8-sig") as handle:
             data = json.load(handle)
+        pre_sources = self._merge_external_jammers(data, path.parent)
         if isinstance(data.get("epoch"), str):
             data["epoch"] = datetime.fromisoformat(data["epoch"].replace("Z", "+00:00"))
         self.scenario = ScenarioConfig(**data)
@@ -108,6 +169,9 @@ class SimulationManager:
             epoch,
             path.parent,
         )
+        self.data_sources = pre_sources + self.data_sources
+        self.real_observations, observation_sources = self._load_real_observations(path.parent)
+        self.data_sources.extend(observation_sources)
         self.orbit = OrbitEngine(
             self.satellites,
             self.scenario.ground_stations,
@@ -117,7 +181,7 @@ class SimulationManager:
         )
         self.jammer_engine = JammerEngine(self.scenario.jammers)
         self.propagation = PropagationEngine(self.orbit, self.jammer_engine)
-        self.situational = SituationalEngine(self.orbit, self.propagation, self.scenario)
+        self.situational = SituationalEngine(self.orbit, self.propagation, self.scenario, self.real_observations)
         self.completion = CompletionEngine()
         self.prediction = PredictionEngine(self.orbit, self.propagation, self.scenario)
         self.risk = RiskEngine(self.scenario)
@@ -164,16 +228,38 @@ class SimulationManager:
         self._alerts.extend(alerts)
         return snap
 
-    def get_snapshot(self, sparse: bool = False, obs_rate: float = 0.25) -> SituationalSnapshot:
+    def sync_realtime(self, refresh_sources: bool = False) -> None:
+        if not self.scenario:
+            raise RuntimeError("No scenario loaded")
+        if self.current_mode != DataMode.ONLINE:
+            return
+        if refresh_sources:
+            scenario_path = self.current_scenario_path or self.mode_paths[self.current_mode]
+            self.load_scenario(scenario_path, mode=self.current_mode)
+        self.current_time = datetime.now(timezone.utc)
+
+    def get_snapshot(
+        self,
+        sparse: bool = False,
+        obs_rate: float = 0.25,
+        realtime: bool = False,
+        refresh_sources: bool = False,
+    ) -> SituationalSnapshot:
         if not self.situational or not self.current_time:
             raise RuntimeError("No scenario loaded")
+        if realtime:
+            self.sync_realtime(refresh_sources=refresh_sources)
         snap = self.situational.generate(self.current_time)
+        if realtime:
+            self._alerts = self.risk.evaluate(snap, predictive=False)
         if sparse and snap.spectrum_grid:
             snap = self.situational.apply_sparse_observation(snap, obs_rate)
         return snap
-
     def complete_situational(self, req: CompletionRequest) -> SituationalSnapshot:
-        snap = self.get_snapshot(sparse=True, obs_rate=req.observation_rate)
+        if self.real_observations.has_spectrum():
+            snap = self.get_snapshot(sparse=False)
+        else:
+            snap = self.get_snapshot(sparse=True, obs_rate=req.observation_rate)
         if not snap.spectrum_grid:
             return snap
         completed = self.completion.complete(snap.spectrum_grid, method=req.method)
@@ -193,9 +279,11 @@ class SimulationManager:
     def get_alerts(self, limit: int = 50) -> list[DownstreamAlert]:
         return self._alerts[-limit:]
 
-    def get_satellite_positions(self) -> list[dict]:
+    def get_satellite_positions(self, realtime: bool = False) -> list[dict]:
         if not self.orbit or not self.current_time:
             return []
+        if realtime:
+            self.sync_realtime(refresh_sources=False)
         return [self.orbit.propagate(satellite.id, self.current_time) for satellite in self.satellites]
 
     def get_data_sources(self) -> list[DataSourceInfo]:

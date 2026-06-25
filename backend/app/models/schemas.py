@@ -1,4 +1,4 @@
-﻿"""Pydantic models for API and internal data exchange."""
+"""Pydantic models for API and internal data exchange."""
 
 from datetime import datetime
 from enum import Enum
@@ -104,6 +104,7 @@ class ScenarioConfig(BaseModel):
     default_links: dict[str, float]
     jammers: list[JammerModel]
     sparse_observation_rate: float = 0.25
+    external_sources: dict[str, Any] = Field(default_factory=dict)
 
 
 class Position3D(BaseModel):
@@ -179,7 +180,7 @@ class CompletionRequest(BaseModel):
 
 
 class ImportScenarioRequest(BaseModel):
-    path: str = "demo_leo_v0.json"
+    path: str = "tle_online_v0.json"
 
 
 class DataSourceInfo(BaseModel):
@@ -212,7 +213,7 @@ class ScenarioModeStatus(BaseModel):
 
 class ExperimentConfig(BaseModel):
     name: str = "research_validation"
-    scenario_paths: list[str] = Field(default_factory=lambda: ["demo_leo_v0.json"], min_length=1)
+    scenario_paths: list[str] = Field(default_factory=lambda: ["tle_online_v0.json"], min_length=1)
     observation_rates: list[float] = Field(default_factory=lambda: [0.25], min_length=1)
     prediction_horizons_sec: list[int] = Field(default_factory=lambda: [300], min_length=1)
     completion_methods: list[str] = Field(
@@ -307,5 +308,3 @@ class ExperimentRun(BaseModel):
     exports: list[ExperimentExportPayload] = Field(default_factory=list)
     result_dir: str = ""
     errors: list[str] = Field(default_factory=list)
-
-

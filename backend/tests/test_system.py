@@ -1,5 +1,6 @@
-﻿"""Test suite for EMS platform."""
+"""Test suite for EMS platform."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -12,6 +13,14 @@ from app.services.data_source import DataSourceService
 from app.services.experiments import ExperimentService
 from app.services.scenario_manager import SimulationManager
 from app.services.spectrum import classify_spectrum_relation, freq_overlap
+
+
+
+
+def test_manager_defaults_to_online_mode():
+    mgr = SimulationManager()
+    assert mgr.current_mode == DataMode.ONLINE
+    assert mgr.mode_paths[mgr.current_mode] == "tle_online_v0.json"
 
 
 @pytest.fixture
@@ -53,7 +62,7 @@ def test_prediction(manager):
     assert "link_predictions" in pred
 
 
-def test_switch_data_mode(manager, monkeypatch):
+def test_switch_data_mode(manager, monkeypatch, tmp_path):
     tle_text = "ISS\n1 25544U 98067A   24169.50000000  .00016717  00000+0  10270-3 0  9990\n2 25544  51.6410 281.2065 0004932 146.5159 300.8432 15.50000000000019\n"
 
     class OkResponse:
@@ -64,6 +73,7 @@ def test_switch_data_mode(manager, monkeypatch):
             return None
 
     monkeypatch.setattr("app.services.data_source.httpx.get", lambda *args, **kwargs: OkResponse())
+    manager.data_source_service = DataSourceService(cache_dir=tmp_path)
     mode = manager.set_mode(DataMode.ONLINE)
     assert mode.mode == DataMode.ONLINE
     assert mode.scenario_path == "tle_online_v0.json"
@@ -125,20 +135,29 @@ def test_clear_experiments(tmp_path):
 
 
 def test_heal_stale_running_experiment(tmp_path):
-    source = Path(__file__).resolve().parents[2] / "data" / "experiments" / "exp_20260623_091821_7c44ef" / "run.json"
-    target_dir = tmp_path / "exp_20260623_091821_7c44ef"
+    experiments_dir = Path(__file__).resolve().parents[2] / "data" / "experiments"
+    candidates = sorted(experiments_dir.glob("*/run.json"))
+    if not candidates:
+        pytest.skip("Run an experiment locally before testing stale experiment recovery.")
+
+    payload = json.loads(candidates[-1].read_text(encoding="utf-8"))
+    experiment_id = payload["experiment_id"]
+    target_dir = tmp_path / experiment_id
     target_dir.mkdir(parents=True, exist_ok=True)
-    target_run = target_dir / "run.json"
-    target_run.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    payload["result_dir"] = str(target_dir)
+    payload["status"] = "running"
+    payload["finished_at"] = None
+    payload["exports"] = []
+    (target_dir / "run.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
     service = ExperimentService(storage_dir=tmp_path, enable_persistence=False)
-    run = service.get_experiment("exp_20260623_091821_7c44ef")
+    run = service.get_experiment(experiment_id)
 
     assert run.status.value == "completed"
     assert run.finished_at is not None
-    assert run.summary.total_cases == 8
-    assert len(run.exports) == 2
-    assert {item.format for item in run.exports} == {"json", "csv"}
+    assert run.summary.total_cases == run.total_cases
+    assert len(run.exports) == len(run.config.export_formats)
+    assert {item.format for item in run.exports} == set(run.config.export_formats)
 
 
 def test_online_tle_cache_fallback(tmp_path, monkeypatch):
@@ -167,3 +186,78 @@ def test_online_tle_cache_fallback(tmp_path, monkeypatch):
 
 
 
+
+
+
+def test_real_external_spectrum_and_jammer_import(tmp_path):
+    spectrum = tmp_path / "spectrum.csv"
+    spectrum.write_text(
+        "timestamp,freq_hz,power_dbm\n"
+        "2026-06-16T12:00:00Z,14000000000,-70.0\n"
+        "2026-06-16T12:00:00Z,26000000000,-82.0\n",
+        encoding="utf-8",
+    )
+    jammers = tmp_path / "jammers.json"
+    jammers.write_text(json.dumps([
+        {
+            "id": "real_jam_1",
+            "name": "Imported jammer",
+            "source_type": "ground_fixed",
+            "jamming_style": "co_channel",
+            "latitude": 39.7,
+            "longitude": 116.2,
+            "altitude_m": 0,
+            "tx_power_dbm": 42,
+            "center_freq_hz": 14000000000,
+            "bandwidth_hz": 50000000,
+            "antenna_gain_dbi": 10,
+        }
+    ]), encoding="utf-8")
+    scenario = tmp_path / "real_scenario.json"
+    scenario.write_text(json.dumps({
+        "scenario_id": "real_external_pytest",
+        "name": "Real external pytest",
+        "epoch": "2026-06-16T12:00:00Z",
+        "time_step_sec": 10,
+        "simulation_duration_sec": 60,
+        "constellation": {
+            "type": "walker",
+            "planes": 1,
+            "sats_per_plane": 2,
+            "altitude_km": 550,
+            "inclination_deg": 53,
+        },
+        "ground_stations": [{
+            "id": "gs_test",
+            "name": "Test GS",
+            "latitude": 39.9042,
+            "longitude": 116.4074,
+            "altitude_m": 50,
+            "antenna_gain_dbi": 35,
+            "visible_elevation_deg": 0,
+        }],
+        "default_links": {
+            "isl_center_freq_hz": 26000000000,
+            "isl_bandwidth_hz": 500000000,
+            "isl_tx_power_dbm": 20,
+            "sgl_center_freq_hz": 14000000000,
+            "sgl_bandwidth_hz": 200000000,
+            "sgl_tx_power_dbm": 30,
+        },
+        "jammers": [],
+        "external_sources": {
+            "tolerance_sec": 60,
+            "spectrum_observations": {"source": spectrum.name},
+            "jammers": {"source": jammers.name, "mode": "append"},
+        },
+    }), encoding="utf-8")
+
+    mgr = SimulationManager()
+    mgr.load_scenario(scenario)
+    snap = mgr.get_snapshot()
+
+    assert len(mgr.scenario.jammers) == 1
+    assert len(mgr.get_data_sources()) == 2
+    assert snap.spectrum_grid.completion_method == "real_observation"
+    assert sum(snap.spectrum_grid.observed_mask) == 2
+    assert any(abs(power + 70.0) < 1e-6 for power in snap.spectrum_grid.power_dbm)

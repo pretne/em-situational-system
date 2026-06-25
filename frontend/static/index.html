@@ -36,7 +36,7 @@
       <div class="button-row" style="justify-content:flex-end;">
         <button onclick="setScenarioMode('simulation')">仿真数据</button>
         <button onclick="setScenarioMode('online')">在线真实数据</button>
-        <button onclick="refreshLiveView()">刷新态势</button>
+        <button onclick="refreshLiveView({realtime:true,refreshSources:true})">刷新态势</button>
         <button onclick="stepLive()">仿真步进</button>
         <button onclick="runLivePrediction()">即时预测</button>
         <button onclick="runLiveCompletion()">即时补全</button>
@@ -49,7 +49,7 @@
       <div class="panel">
         <div class="panel-title"><h2>实验配置</h2></div>
         <div class="form-grid">
-          <label>场景文件<input id="scenarioPaths" value="demo_leo_v0.json,tle_demo_v0.json" /></label>
+          <label>场景文件<input id="scenarioPaths" value="tle_online_v0.json,real_data_demo_v0.json" /></label>
           <label>观测率<input id="observationRates" value="0.25,0.4" /></label>
           <label>预测时域(秒)<input id="predictionHorizons" value="60,300" /></label>
           <label>仿真步数<input id="simulationSteps" type="number" min="1" max="240" value="12" /></label>
@@ -192,11 +192,16 @@
       document.getElementById('liveExplanation').textContent=`正在切换到${labels[mode]||mode}...`;
       state.scenarioMode=await api('/api/v1/scenario/mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})});
       renderModeStatus();
-      await refreshLiveView()
+      await refreshLiveView({realtime:true})
     }
-    async function refreshLiveView(){
+    async function refreshLiveView(options={}){
       try{
-        const [snapshot,positions,alerts,scenario,dataSources,modeInfo]=await Promise.all([api('/api/v1/situational/current'),api('/api/v1/constellation/positions'),api('/api/v1/alerts?limit=12'),api('/api/v1/scenario/current').catch(()=>({})),api('/api/v1/scenario/data-sources').catch(()=>([])),api('/api/v1/scenario/mode').catch(()=>(null))]);
+        const realtime=options.realtime!==false;
+        const refreshSources=options.refreshSources===true;
+        const currentQuery=`realtime=${realtime}&refresh_sources=${refreshSources}`;
+        const positionsQuery=`realtime=${realtime}`;
+        const snapshot=await api(`/api/v1/situational/current?${currentQuery}`);
+        const [positions,alerts,scenario,dataSources,modeInfo]=await Promise.all([api(`/api/v1/constellation/positions?${positionsQuery}`),api('/api/v1/alerts?limit=12'),api('/api/v1/scenario/current').catch(()=>({})),api('/api/v1/scenario/data-sources').catch(()=>([])),api('/api/v1/scenario/mode').catch(()=>(null))]);
         if(modeInfo){state.scenarioMode=modeInfo;renderModeStatus()}
         renderLiveCharts(snapshot);updateGlobe(positions);
         const visible=(snapshot.links||[]).filter(i=>i.visible);const highRisk=visible.filter(i=>HIGH_RISK.includes(i.risk_level));
@@ -209,7 +214,7 @@
         document.getElementById('alertsList').innerHTML=alerts.length?alerts.map(a=>`<div class="alert-item">${a.alert_type} | ${a.risk_level} | ${(a.trace?.reason||'').slice(0,88)}</div>`).join(''):'<div class="empty">暂无告警。</div>'
       }catch(error){document.getElementById('liveExplanation').textContent='后端未启动或场景未加载。'}
     }
-    async function stepLive(){await api('/api/v1/simulation/step',{method:'POST'});await refreshLiveView()}
+    async function stepLive(){await api('/api/v1/simulation/step',{method:'POST'});await refreshLiveView({realtime:false})}
     async function runLivePrediction(){const r=await api('/api/v1/situational/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({horizon_sec:300})});const top=(r.high_risk_links||[]).slice(0,3).map(i=>i.link_id).join(', ');document.getElementById('liveExplanation').textContent=`预测完成，置信度 ${r.overall_confidence}，高风险链路 ${top||'无'}`}
     async function runLiveCompletion(){const r=await api('/api/v1/situational/complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({observation_rate:0.25,method:'auto'})});renderLiveCharts(r);document.getElementById('liveExplanation').textContent=`补全完成，方法 ${r.spectrum_grid?.completion_method||'-'}`}
     async function createAndRunExperiment(){
@@ -245,12 +250,8 @@
       await loadExperiments()
     }
     window.addEventListener('resize',()=>{trendChart.resize();spectrumChart.resize();sinrChart.resize();comparisonChart.resize()});
-    initViewer();loadExperiments();loadScenarioMode();refreshLiveView();setInterval(refreshLiveView,12000)
+    initViewer();loadExperiments();loadScenarioMode();refreshLiveView({realtime:true});setInterval(()=>refreshLiveView({realtime:true}),12000)
   </script>
 </body>
 </html>
-
-
-
-
 

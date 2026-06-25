@@ -16,6 +16,7 @@ from app.models.schemas import (
 )
 from app.services.orbit import OrbitEngine
 from app.services.propagation import PropagationEngine
+from app.services.real_data import RealObservationRepository
 
 
 class SituationalEngine:
@@ -25,10 +26,17 @@ class SituationalEngine:
     FREQ_END = 28e9
     NUM_BINS = 64
 
-    def __init__(self, orbit: OrbitEngine, propagation: PropagationEngine, scenario: ScenarioConfig):
+    def __init__(
+        self,
+        orbit: OrbitEngine,
+        propagation: PropagationEngine,
+        scenario: ScenarioConfig,
+        real_observations: RealObservationRepository | None = None,
+    ):
         self.orbit = orbit
         self.propagation = propagation
         self.scenario = scenario
+        self.real_observations = real_observations or RealObservationRepository()
 
     def _build_links(self, when: datetime) -> list[LinkState]:
         defaults = self.scenario.default_links
@@ -36,7 +44,8 @@ class SituationalEngine:
         sgl = self.orbit.build_sgl_links(when, defaults)
         isl = isl[:200]
         all_links = isl + sgl
-        return [self.propagation.compute_link_state(link, when) for link in all_links]
+        links = [self.propagation.compute_link_state(link, when) for link in all_links]
+        return self.real_observations.apply_link_observations(when, links)
 
     def _build_spectrum_grid(self, links: list[LinkState], when: datetime) -> SpectrumGrid:
         bins = np.linspace(self.FREQ_START, self.FREQ_END, self.NUM_BINS)
@@ -66,7 +75,8 @@ class SituationalEngine:
 
     def generate(self, when: datetime) -> SituationalSnapshot:
         links = self._build_links(when)
-        grid = self._build_spectrum_grid(links, when)
+        simulated_grid = self._build_spectrum_grid(links, when)
+        grid = self.real_observations.spectrum_grid(when, simulated_grid)
         jammer_info = [
             {"id": j.id, "name": j.name, "style": j.jamming_style.value, "type": j.source_type.value}
             for j in self.scenario.jammers
@@ -106,11 +116,11 @@ class SituationalEngine:
         return snap
 
     def _build_explanation(self, links: list[LinkState], jammers: list[dict]) -> str:
-        bad = [l for l in links if l.risk_level != RiskLevel.NORMAL and l.visible]
+        bad = [link for link in links if link.risk_level != RiskLevel.NORMAL and link.visible]
         if not bad:
             return "当前态势正常，未检测到显著电磁干扰影响。"
-        worst = min(bad, key=lambda x: x.sinr_db)
-        jam_names = ", ".join(j["name"] or j["id"] for j in jammers[:3])
+        worst = min(bad, key=lambda link: link.sinr_db)
+        jam_names = ", ".join(jammer["name"] or jammer["id"] for jammer in jammers[:3])
         return (
             f"链路 {worst.link_id} SINR={worst.sinr_db:.1f}dB，风险等级 {worst.risk_level.value}。"
             f"可能受到干扰源 [{jam_names}] 影响，建议重点关注 "

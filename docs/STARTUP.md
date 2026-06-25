@@ -32,7 +32,7 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 ### 1.5 常见说明
 
-- 默认启动后会自动加载 `data/scenarios/demo_leo_v0.json`
+- Default startup loads online real orbit data from `data/scenarios/tle_online_v0.json` (CelesTrak TLE; cached fallback when network is unavailable).
 - 如果端口 `8000` 被占用，可以改成别的端口，例如 `--port 8001`
 - 如果改了端口，页面访问地址也要同步改成对应端口
 

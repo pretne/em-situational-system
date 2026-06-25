@@ -59,7 +59,7 @@ def health():
 def startup():
     if settings.enable_db_bootstrap:
         init_database()
-    scenario_path = settings.data_dir / "scenarios" / "demo_leo_v0.json"
+    scenario_path = settings.data_dir / "scenarios" / sim_manager.mode_paths[sim_manager.current_mode]
     if scenario_path.exists():
         try:
             sim_manager.load_scenario(scenario_path, mode=sim_manager.current_mode)

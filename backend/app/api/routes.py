@@ -76,9 +76,19 @@ def simulation_step(delta_sec: int | None = None):
 
 
 @router.get("/situational/current")
-def situational_current(sparse: bool = False, observation_rate: float = 0.25):
+def situational_current(
+    sparse: bool = False,
+    observation_rate: float = 0.25,
+    realtime: bool = False,
+    refresh_sources: bool = False,
+):
     try:
-        snap = sim_manager.get_snapshot(sparse=sparse, obs_rate=observation_rate)
+        snap = sim_manager.get_snapshot(
+            sparse=sparse,
+            obs_rate=observation_rate,
+            realtime=realtime,
+            refresh_sources=refresh_sources,
+        )
         return snap.model_dump(mode="json")
     except RuntimeError as exc:
         raise HTTPException(400, str(exc))
@@ -115,8 +125,8 @@ def risk_assessment():
 
 
 @router.get("/constellation/positions")
-def constellation_positions():
-    return sim_manager.get_satellite_positions()
+def constellation_positions(realtime: bool = False):
+    return sim_manager.get_satellite_positions(realtime=realtime)
 
 
 @router.get("/downstream/payload")
