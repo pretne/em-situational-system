@@ -22,7 +22,7 @@
     .chart{height:250px}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:6px;background:#0f1727}table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:8px 10px;border-bottom:1px solid rgba(148,163,184,.1);text-align:left;white-space:nowrap}th{position:sticky;top:0;background:#101a2b;color:var(--muted)}
     .badge{display:inline-block;min-width:68px;padding:3px 8px;border-radius:999px;font-size:11px;text-align:center;border:1px solid var(--line)}.status-created{color:var(--muted)}.status-running{color:var(--warn)}.status-completed{color:var(--ok)}.status-failed{color:var(--danger)}
     .replay-row{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;margin-bottom:10px}.note-list{display:grid;gap:8px;font-size:12px;color:var(--muted)}.pill{border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:#0f1727;font-size:12px}.empty{color:var(--muted);font-size:12px;padding:10px 0}
-    .globe-wrap{position:relative;min-height:520px;overflow:hidden;border:1px solid var(--line);border-radius:8px;background:#050b15}#cesiumContainer{position:absolute;inset:0}.globe-overlay{position:absolute;left:12px;top:12px;width:320px;max-width:calc(100% - 24px);background:rgba(8,16,32,.84);border:1px solid var(--line);border-radius:8px;padding:12px;backdrop-filter:blur(10px);font-size:12px}.globe-overlay h3{margin:0 0 8px;font-size:13px}.info-row{display:flex;justify-content:space-between;gap:10px;padding:4px 0}.alert-item{border-left:3px solid var(--danger);padding:8px 10px;background:rgba(127,29,29,.14);font-size:12px}
+    .globe-wrap{position:relative;min-height:520px;overflow:hidden;border:1px solid var(--line);border-radius:8px;background:#050b15}#cesiumContainer{position:absolute;inset:0}.globe-overlay{position:absolute;left:12px;top:12px;width:360px;max-width:calc(100% - 24px);max-height:calc(100% - 24px);overflow:auto;background:rgba(8,16,32,.84);border:1px solid var(--line);border-radius:8px;padding:12px;backdrop-filter:blur(10px);font-size:12px}.globe-overlay h3{margin:0 0 8px;font-size:13px}.info-row{display:flex;justify-content:space-between;gap:10px;padding:4px 0}.mini-title{margin:10px 0 6px;color:var(--muted);font-size:12px}.link-row{border:1px solid var(--line);border-radius:6px;padding:7px 8px;margin-top:6px;background:rgba(15,23,39,.9);cursor:pointer}.link-row:hover{border-color:rgba(56,189,248,.55)}.link-row.active{border-color:rgba(251,191,36,.8);background:rgba(113,63,18,.22)}.risk-normal{color:var(--ok)}.risk-moderate{color:var(--warn)}.risk-severe,.risk-unavailable{color:var(--danger)}.alert-item{border-left:3px solid var(--danger);padding:8px 10px;background:rgba(127,29,29,.14);font-size:12px}
     @media (max-width:1200px){main,.form-grid,.stats,.hero-grid,.grid-2,.grid-3,.live-grid{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--line)}}
   </style>
 </head>
@@ -103,7 +103,7 @@
   </main>
   <script>
     const API = window.location.origin;
-    const state = {experiments:[],currentExperiment:null,currentCase:null,currentReplay:null,viewer:null,satellitePositions:new Map(),selectedSatelliteId:null,scenarioMode:null};
+    const state = {experiments:[],currentExperiment:null,currentCase:null,currentReplay:null,viewer:null,satellitePositions:new Map(),currentSnapshot:null,selectedSatelliteId:null,selectedLinkId:null,scenarioMode:null,globalExplanation:'等待态势数据。'};
     const trendChart = echarts.init(document.getElementById('trendChart'));
     const spectrumChart = echarts.init(document.getElementById('spectrumChart'));
     const sinrChart = echarts.init(document.getElementById('sinrChart'));
@@ -114,15 +114,57 @@
     function parseCsvStrings(v){return v.split(',').map(s=>s.trim()).filter(Boolean)}
     function parseCsvNumbers(v){return parseCsvStrings(v).map(Number).filter(v=>!Number.isNaN(v))}
     async function api(path,opts={}){const r=await fetch(API+path,opts);if(!r.ok)throw new Error(await r.text());return r.json()}
+    function riskWeight(level){return {normal:0,low:1,moderate:2,severe:3,unavailable:4}[level]??0}
+    function riskClass(level){return `risk-${level||'normal'}`}
+    function riskColor(level,alpha=.82){const colors={normal:`rgba(52,211,153,${alpha})`,low:`rgba(96,165,250,${alpha})`,moderate:`rgba(251,191,36,${alpha})`,severe:`rgba(248,113,113,${alpha})`,unavailable:`rgba(239,68,68,${alpha})`};return colors[level]||colors.normal}
+    function displayLinkId(id){return (id||'').replace(/^isl_/,'')}
+    function visibleIslLinks(){return (state.currentSnapshot?.links||[]).filter(i=>i.visible&&i.link_type==='isl')}
+    function linkEndpointsSelected(link){return link&&(link.source_id===state.selectedSatelliteId||link.target_id===state.selectedSatelliteId)}
+    function linkAnalysis(link){
+      if(!link)return state.globalExplanation||'-';
+      const level=link.risk_level||'normal';
+      const quality=HIGH_RISK.includes(level)?'链路质量偏低，需要重点关注。':'链路质量相对可用。';
+      return `已选星间链路 ${displayLinkId(link.link_id)}：SINR=${formatNumber(link.sinr_db,1)}dB，距离=${formatNumber(link.range_km,1)}km，传播时延=${formatNumber(link.propagation_delay_ms,2)}ms，风险等级 ${level}。${quality}`
+    }
+    function renderLinkRows(links){
+      if(!links.length)return '<div class="empty">该节点当前没有可见星间链路。</div>';
+      return links.slice(0,8).map(link=>`<div class="link-row ${state.selectedLinkId===link.link_id?'active':''}" data-link-id="${link.link_id}"><div>${displayLinkId(link.link_id)}</div><div class="list-meta" style="margin-top:4px;"><span>SINR ${formatNumber(link.sinr_db,1)} dB</span><span class="${riskClass(link.risk_level)}">${link.risk_level}</span></div><div class="list-meta" style="margin-top:4px;"><span>${formatNumber(link.range_km,1)} km</span><span>${formatNumber(link.propagation_delay_ms,2)} ms</span></div></div>`).join('')
+    }
     function renderSelectedInfo(){
       const target=document.getElementById('selectedInfo');
-      if(!state.selectedSatelliteId||!state.satellitePositions.has(state.selectedSatelliteId)){target.innerHTML='<div class="empty">点击卫星节点查看位置与速度。</div>';return}
+      const explanation=document.getElementById('liveExplanation');
+      const selectedLink=(state.currentSnapshot?.links||[]).find(i=>i.link_id===state.selectedLinkId);
+      if(selectedLink){
+        target.innerHTML=[['链路',displayLinkId(selectedLink.link_id)],['端点',`${selectedLink.source_id} ⇄ ${selectedLink.target_id}`],['SINR',`${formatNumber(selectedLink.sinr_db,1)} dB`],['距离',`${formatNumber(selectedLink.range_km,1)} km`],['时延',`${formatNumber(selectedLink.propagation_delay_ms,2)} ms`],['频率',`${formatNumber((selectedLink.center_freq_hz||0)/1e9,2)} GHz`],['风险',`<span class="${riskClass(selectedLink.risk_level)}">${selectedLink.risk_level}</span>`]].map(([a,b])=>`<div class="info-row"><span>${a}</span><span>${b}</span></div>`).join('');
+        explanation.textContent=linkAnalysis(selectedLink);
+        return
+      }
+      if(!state.selectedSatelliteId||!state.satellitePositions.has(state.selectedSatelliteId)){target.innerHTML='<div class="empty">点击卫星节点查看位置、相关星间链路与风险。</div>';explanation.textContent=state.globalExplanation||'-';return}
       const p=state.satellitePositions.get(state.selectedSatelliteId);
-      target.innerHTML=[['节点',p.entity_id],['纬度',`${formatNumber(p.latitude,3)}°`],['经度',`${formatNumber(p.longitude,3)}°`],['高度',`${formatNumber((p.altitude_m||0)/1000,1)} km`],['速度',`${formatNumber(p.velocity_m_s,1)} m/s`]].map(([a,b])=>`<div class="info-row"><span>${a}</span><span>${b}</span></div>`).join('')
+      const related=visibleIslLinks().filter(link=>link.source_id===p.entity_id||link.target_id===p.entity_id).sort((a,b)=>riskWeight(b.risk_level)-riskWeight(a.risk_level)||a.sinr_db-b.sinr_db);
+      const worst=related[0];
+      target.innerHTML=[['节点',p.entity_id],['纬度',`${formatNumber(p.latitude,3)}°`],['经度',`${formatNumber(p.longitude,3)}°`],['高度',`${formatNumber((p.altitude_m||0)/1000,1)} km`],['速度',`${formatNumber(p.velocity_m_s,1)} m/s`],['可见星间链路',related.length]].map(([a,b])=>`<div class="info-row"><span>${a}</span><span>${b}</span></div>`).join('')+`<div class="mini-title">相关链路（点击可分析）</div>${renderLinkRows(related)}`;
+      explanation.textContent=worst?`已选卫星 ${p.entity_id}，当前关联 ${related.length} 条可见星间链路；最需关注 ${displayLinkId(worst.link_id)}，SINR=${formatNumber(worst.sinr_db,1)}dB，风险 ${worst.risk_level}。`:`已选卫星 ${p.entity_id}，当前没有可见星间链路。`;
     }
+    function selectLink(linkId){state.selectedLinkId=linkId;const link=(state.currentSnapshot?.links||[]).find(i=>i.link_id===linkId);state.selectedSatelliteId=link?.source_id||null;renderSelectedInfo();applySelectionStyle()}
     function applySelectionStyle(){
       if(!state.viewer)return;
-      state.viewer.entities.values.forEach(entity=>{if(!entity.point)return;const s=entity.satelliteId&&entity.satelliteId===state.selectedSatelliteId;entity.point.pixelSize=s?14:(entity.surfacePoint?6:9);entity.point.color=s?Cesium.Color.YELLOW:(entity.surfacePoint?Cesium.Color.fromCssColorString('#22c55e'):Cesium.Color.fromCssColorString('#f87171'))})
+      const selectedLink=(state.currentSnapshot?.links||[]).find(i=>i.link_id===state.selectedLinkId);
+      state.viewer.entities.values.forEach(entity=>{
+        if(entity.point){
+          const selectedEndpoint=selectedLink&&(entity.satelliteId===selectedLink.source_id||entity.satelliteId===selectedLink.target_id);
+          const s=(entity.satelliteId&&entity.satelliteId===state.selectedSatelliteId)||selectedEndpoint;
+          entity.point.pixelSize=s?14:(entity.surfacePoint?6:9);
+          entity.point.color=s?Cesium.Color.YELLOW:(entity.surfacePoint?Cesium.Color.fromCssColorString('#22c55e'):Cesium.Color.fromCssColorString('#f87171'));
+        }
+        if(entity.polyline&&entity.linkId){
+          const link=(state.currentSnapshot?.links||[]).find(i=>i.link_id===entity.linkId);
+          const selected=entity.linkId===state.selectedLinkId;
+          const related=linkEndpointsSelected(link);
+          entity.polyline.width=selected?5:(related?3:(entity.defaultWidth||1.5));
+          entity.polyline.material=Cesium.Color.fromCssColorString(selected?'rgba(250,204,21,.98)':(related?'rgba(56,189,248,.92)':riskColor(link?.risk_level,.58)));
+        }
+      })
     }
     function initViewer(){
       if(!window.Cesium){document.getElementById('selectedInfo').textContent='Cesium 未加载，三维视图不可用。';return}
@@ -130,11 +172,15 @@
       state.viewer.scene.globe.enableLighting=true;state.viewer.scene.fog.enabled=false;state.viewer.scene.backgroundColor=Cesium.Color.fromCssColorString('#050b15'); try{state.viewer.imageryLayers.removeAll();state.viewer.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({url:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',credit:'OpenStreetMap contributors',maximumLevel:19}))}catch(error){console.warn('Imagery provider unavailable, falling back to default globe.',error)}
       state.viewer.camera.setView({destination:Cesium.Cartesian3.fromDegrees(110,20,32000000),orientation:{heading:0,pitch:Cesium.Math.toRadians(-90),roll:0}});
       const handler=new Cesium.ScreenSpaceEventHandler(state.viewer.scene.canvas);
-      handler.setInputAction((click)=>{const picked=state.viewer.scene.pick(click.position);if(!Cesium.defined(picked)||!picked.id||!picked.id.satelliteId){state.selectedSatelliteId=null;renderSelectedInfo();applySelectionStyle();return}state.selectedSatelliteId=picked.id.satelliteId;renderSelectedInfo();applySelectionStyle()},Cesium.ScreenSpaceEventType.LEFT_CLICK)
+      handler.setInputAction((click)=>{const picked=state.viewer.scene.pick(click.position);if(!Cesium.defined(picked)||!picked.id){state.selectedSatelliteId=null;state.selectedLinkId=null;renderSelectedInfo();applySelectionStyle();return}if(picked.id.linkId){state.selectedLinkId=picked.id.linkId;const link=(state.currentSnapshot?.links||[]).find(i=>i.link_id===state.selectedLinkId);state.selectedSatelliteId=link?.source_id||null;renderSelectedInfo();applySelectionStyle();return}if(picked.id.satelliteId){state.selectedSatelliteId=picked.id.satelliteId;state.selectedLinkId=null;renderSelectedInfo();applySelectionStyle();return}state.selectedSatelliteId=null;state.selectedLinkId=null;renderSelectedInfo();applySelectionStyle()},Cesium.ScreenSpaceEventType.LEFT_CLICK)
     }
+    function satCartesian(pos){return Cesium.Cartesian3.fromDegrees(pos.longitude,pos.latitude,Math.max(pos.altitude_m||0,350000))}
     function updateGlobe(positions){
       if(!state.viewer)return;state.viewer.entities.removeAll();state.satellitePositions.clear();
-      positions.slice(0,160).forEach(pos=>{if(pos.latitude==null||pos.longitude==null)return;state.satellitePositions.set(pos.entity_id,pos);const sat=Cesium.Cartesian3.fromDegrees(pos.longitude,pos.latitude,Math.max(pos.altitude_m||0,350000));const surface=Cesium.Cartesian3.fromDegrees(pos.longitude,pos.latitude,0);state.viewer.entities.add({position:sat,satelliteId:pos.entity_id,point:{pixelSize:9,color:Cesium.Color.fromCssColorString('#f87171'),outlineColor:Cesium.Color.WHITE,outlineWidth:1.5,disableDepthTestDistance:Number.POSITIVE_INFINITY}});state.viewer.entities.add({position:surface,satelliteId:pos.entity_id,surfacePoint:true,point:{pixelSize:6,color:Cesium.Color.fromCssColorString('#22c55e'),outlineColor:Cesium.Color.WHITE,outlineWidth:1}});state.viewer.entities.add({polyline:{positions:[surface,sat],width:1,material:Cesium.Color.fromCssColorString('rgba(96,165,250,0.35)')}})});applySelectionStyle();renderSelectedInfo()
+      positions.slice(0,160).forEach(pos=>{if(pos.latitude==null||pos.longitude==null)return;state.satellitePositions.set(pos.entity_id,pos)});
+      visibleIslLinks().slice(0,140).forEach(link=>{const a=state.satellitePositions.get(link.source_id);const b=state.satellitePositions.get(link.target_id);if(!a||!b)return;const width=HIGH_RISK.includes(link.risk_level)?2.6:1.4;state.viewer.entities.add({linkId:link.link_id,sourceId:link.source_id,targetId:link.target_id,defaultWidth:width,polyline:{positions:[satCartesian(a),satCartesian(b)],width,material:Cesium.Color.fromCssColorString(riskColor(link.risk_level,.58)),clampToGround:false}})});
+      state.satellitePositions.forEach(pos=>{const sat=satCartesian(pos);const surface=Cesium.Cartesian3.fromDegrees(pos.longitude,pos.latitude,0);state.viewer.entities.add({position:sat,satelliteId:pos.entity_id,point:{pixelSize:9,color:Cesium.Color.fromCssColorString('#f87171'),outlineColor:Cesium.Color.WHITE,outlineWidth:1.5,disableDepthTestDistance:Number.POSITIVE_INFINITY}});state.viewer.entities.add({position:surface,satelliteId:pos.entity_id,surfacePoint:true,point:{pixelSize:6,color:Cesium.Color.fromCssColorString('#22c55e'),outlineColor:Cesium.Color.WHITE,outlineWidth:1}});state.viewer.entities.add({polyline:{positions:[surface,sat],width:1,material:Cesium.Color.fromCssColorString('rgba(96,165,250,0.22)')}})});
+      applySelectionStyle();renderSelectedInfo()
     }
     function renderExperimentList(){
       const c=document.getElementById('experimentList');
@@ -203,13 +249,12 @@
         const snapshot=await api(`/api/v1/situational/current?${currentQuery}`);
         const [positions,alerts,scenario,dataSources,modeInfo]=await Promise.all([api(`/api/v1/constellation/positions?${positionsQuery}`),api('/api/v1/alerts?limit=12'),api('/api/v1/scenario/current').catch(()=>({})),api('/api/v1/scenario/data-sources').catch(()=>([])),api('/api/v1/scenario/mode').catch(()=>(null))]);
         if(modeInfo){state.scenarioMode=modeInfo;renderModeStatus()}
-        renderLiveCharts(snapshot);updateGlobe(positions);
+        state.currentSnapshot=snapshot;state.globalExplanation=snapshot.explanation||'-';renderLiveCharts(snapshot);updateGlobe(positions);
         const visible=(snapshot.links||[]).filter(i=>i.visible);const highRisk=visible.filter(i=>HIGH_RISK.includes(i.risk_level));
         document.getElementById('liveScenarioName').textContent=scenario.name||snapshot.scenario_id||'-';
         document.getElementById('liveTimestamp').textContent=(snapshot.timestamp||'-').slice(0,19).replace('T',' ');
         document.getElementById('liveVisibleLinks').textContent=visible.length;
         document.getElementById('liveHighRisk').textContent=highRisk.length;
-        document.getElementById('liveExplanation').textContent=snapshot.explanation||'-';
         document.getElementById('liveDataSources').innerHTML=(dataSources||[]).map(i=>`<div class="pill">${i.source_type} | ${i.cache_status} | ${i.data_version||'-'}</div>`).join('')||'<div class="empty">无外部数据源。</div>';
         document.getElementById('alertsList').innerHTML=alerts.length?alerts.map(a=>`<div class="alert-item">${a.alert_type} | ${a.risk_level} | ${(a.trace?.reason||'').slice(0,88)}</div>`).join(''):'<div class="empty">暂无告警。</div>'
       }catch(error){document.getElementById('liveExplanation').textContent='后端未启动或场景未加载。'}
@@ -249,9 +294,11 @@
       resetExperimentView('实验记录已全部清空。');
       await loadExperiments()
     }
+    document.addEventListener('click',event=>{const row=event.target.closest?.('.link-row[data-link-id]');if(!row)return;selectLink(row.dataset.linkId)});
     window.addEventListener('resize',()=>{trendChart.resize();spectrumChart.resize();sinrChart.resize();comparisonChart.resize()});
     initViewer();loadExperiments();loadScenarioMode();refreshLiveView({realtime:true});setInterval(()=>refreshLiveView({realtime:true}),12000)
   </script>
 </body>
 </html>
+
 
