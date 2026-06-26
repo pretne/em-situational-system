@@ -1,4 +1,4 @@
-﻿"""Database and cache helpers for containerized deployments."""
+"""Database and cache helpers for containerized deployments."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from datetime import datetime
 
 import redis
 from sqlalchemy import DateTime, Integer, String, Text, create_engine, delete, select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, ProgrammingError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from app.config import settings
@@ -80,7 +80,7 @@ def load_experiment_records() -> list[dict]:
             records = session.scalars(
                 select(ExperimentRunRecord).order_by(ExperimentRunRecord.created_at.desc())
             ).all()
-    except OperationalError:
+    except (OperationalError, ProgrammingError):
         init_database()
         return []
     return [_record_to_payload(record) for record in records]
