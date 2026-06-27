@@ -4,6 +4,7 @@ import { createDashboardCharts } from '../components/chartRegistry.js';
 
 const state = createInitialState();
 const { trendChart, spectrumChart, sinrChart, comparisonChart } = createDashboardCharts();
+const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 5 };
     function formatNumber(v,d=2){return Number.isFinite(Number(v))?Number(v).toFixed(d):'-'}
     function formatPercent(v){return `${formatNumber((Number(v)||0)*100,1)}%`}
     function parseCsvStrings(v){return v.split(',').map(s=>s.trim()).filter(Boolean)}
@@ -12,6 +13,24 @@ const { trendChart, spectrumChart, sinrChart, comparisonChart } = createDashboar
     function riskClass(level){return `risk-${level||'normal'}`}
     function riskColor(level,alpha=.82){const colors={normal:`rgba(52,211,153,${alpha})`,low:`rgba(96,165,250,${alpha})`,moderate:`rgba(251,191,36,${alpha})`,severe:`rgba(248,113,113,${alpha})`,unavailable:`rgba(239,68,68,${alpha})`};return colors[level]||colors.normal}
     function displayLinkId(id){return (id||'').replace(/^isl_/,'')}
+    function clampPage(page,totalPages){return Math.min(Math.max(Number(page)||1,1),Math.max(totalPages,1))}
+    function paginateItems(items,page,pageSize){const totalPages=Math.max(Math.ceil(items.length/pageSize),1);const safePage=clampPage(page,totalPages);const start=(safePage-1)*pageSize;return {items:items.slice(start,start+pageSize),page:safePage,totalPages,total:items.length}}
+    function renderPager(id,page,totalPages,total,onClickPrefix){
+      const target=document.getElementById(id);if(!target)return;
+      if(total<=uiState.pageSize){target.innerHTML='';return}
+      const buttons=[];
+      buttons.push(`<button onclick="${onClickPrefix}${page-1})" ${page<=1?'disabled':''}>上一页</button>`);
+      for(let i=1;i<=totalPages;i++){buttons.push(`<button class="${i===page?'active':''}" onclick="${onClickPrefix}${i})">${i}</button>`)}
+      buttons.push(`<button onclick="${onClickPrefix}${page+1})" ${page>=totalPages?'disabled':''}>下一页</button>`);
+      target.innerHTML=`<span>共 ${total} 条，${page} / ${totalPages} 页</span><div class="pager-controls">${buttons.join('')}</div>`
+    }
+    function setListPage(type,page){
+      if(type==='experiment'){const totalPages=Math.max(Math.ceil(state.experiments.length/uiState.pageSize),1);uiState.experimentPage=clampPage(page,totalPages);renderExperimentList();return}
+      const totalPages=Math.max(Math.ceil((state.currentExperiment?.cases||[]).length/uiState.pageSize),1);uiState.casePage=clampPage(page,totalPages);renderCaseList()
+    }
+    function resizeCharts(){trendChart.resize();spectrumChart.resize();sinrChart.resize();comparisonChart.resize()}
+    function switchPage(page){uiState.activePage=page;document.querySelectorAll('.page').forEach(item=>item.classList.toggle('active',item.id===`page-${page}`));document.querySelectorAll('.tab-button').forEach(item=>item.classList.toggle('active',item.dataset.page===page));setTimeout(resizeCharts,80)}
+    function initPageTabs(){document.querySelectorAll('.tab-button[data-page]').forEach(button=>button.addEventListener('click',()=>switchPage(button.dataset.page)))}
     function visibleIslLinks(){return (state.currentSnapshot?.links||[]).filter(i=>i.visible&&i.link_type==='isl')}
     function linkEndpointsSelected(link){return link&&(link.source_id===state.selectedSatelliteId||link.target_id===state.selectedSatelliteId)}
     function linkAnalysis(link){
@@ -79,7 +98,8 @@ const { trendChart, spectrumChart, sinrChart, comparisonChart } = createDashboar
     function renderExperimentList(){
       const c=document.getElementById('experimentList');
       if(!state.experiments.length){c.innerHTML='<div class="empty">暂无实验记录。</div>';return}
-      c.innerHTML=state.experiments.map(run=>{const active=state.currentExperiment&&state.currentExperiment.experiment_id===run.experiment_id;return `<div class="list-item ${active?'active':''}" onclick="selectExperiment('${run.experiment_id}')"><div style="font-size:13px;font-weight:600;margin-bottom:6px;">${run.config.name}</div><div class="list-meta"><span>${run.experiment_id}</span><span class="badge status-${run.status}">${run.status}</span></div><div class="list-meta" style="margin-top:6px;"><span>${run.completed_cases}/${run.total_cases||0} cases</span><span>${(run.created_at||'').slice(0,19).replace('T',' ')}</span></div></div>`}).join('')
+      const page=paginateItems(state.experiments,uiState.experimentPage,uiState.pageSize);uiState.experimentPage=page.page;
+      c.innerHTML=page.items.map(run=>{const active=state.currentExperiment&&state.currentExperiment.experiment_id===run.experiment_id;return `<div class="list-item ${active?'active':''}" onclick="selectExperiment('${run.experiment_id}')"><div style="font-size:13px;font-weight:600;margin-bottom:6px;">${run.config.name}</div><div class="list-meta"><span>${run.experiment_id}</span><span class="badge status-${run.status}">${run.status}</span></div><div class="list-meta" style="margin-top:6px;"><span>${run.completed_cases}/${run.total_cases||0} cases</span><span>${(run.created_at||'').slice(0,19).replace('T',' ')}</span></div></div>`}).join('');renderPager('experimentPager',page.page,page.totalPages,page.total,"setListPage('experiment',")
     }
     async function loadExperiments(selectId=null){state.experiments=await api('/api/v1/experiments');renderExperimentList();if(selectId)await selectExperiment(selectId);else if(state.currentExperiment)await selectExperiment(state.currentExperiment.experiment_id)}
     function renderExperimentSummary(){
@@ -94,9 +114,10 @@ const { trendChart, spectrumChart, sinrChart, comparisonChart } = createDashboar
     function renderCaseList(){
       const c=document.getElementById('caseList');const run=state.currentExperiment;
       if(!run||!(run.cases||[]).length){c.innerHTML='<div class="empty">暂无 case。</div>';return}
-      c.innerHTML=run.cases.map(item=>{const active=state.currentCase&&state.currentCase.case_id===item.case_id;return `<div class="list-item ${active?'active':''}" onclick="selectCase('${item.case_id}')"><div style="font-size:13px;font-weight:600;margin-bottom:6px;">${item.case_id}</div><div class="list-meta"><span>${item.scenario_id}</span><span>obs ${item.observation_rate}</span></div><div class="list-meta" style="margin-top:6px;"><span>pred ${item.prediction_horizon_sec}s</span><span>steps ${item.simulation_steps}</span></div></div>`}).join('')
+      const page=paginateItems(run.cases,uiState.casePage,uiState.pageSize);uiState.casePage=page.page;
+      c.innerHTML=page.items.map(item=>{const active=state.currentCase&&state.currentCase.case_id===item.case_id;return `<div class="list-item ${active?'active':''}" onclick="selectCase('${item.case_id}')"><div style="font-size:13px;font-weight:600;margin-bottom:6px;">${item.case_id}</div><div class="list-meta"><span>${item.scenario_id}</span><span>obs ${item.observation_rate}</span></div><div class="list-meta" style="margin-top:6px;"><span>pred ${item.prediction_horizon_sec}s</span><span>steps ${item.simulation_steps}</span></div></div>`}).join('');renderPager('casePager',page.page,page.totalPages,page.total,"setListPage('case',")
     }
-    async function selectExperiment(experimentId){state.currentExperiment=await api(`/api/v1/experiments/${experimentId}`);renderExperimentList();renderExperimentSummary();renderCaseList();if(state.currentExperiment.cases&&state.currentExperiment.cases.length)await selectCase(state.currentExperiment.cases[0].case_id);else{state.currentCase=null;state.currentReplay=null;renderReplayPoint();renderComparison();renderTrendChart()}}
+    async function selectExperiment(experimentId){state.currentExperiment=await api(`/api/v1/experiments/${experimentId}`);uiState.casePage=1;renderExperimentList();renderExperimentSummary();renderCaseList();if(state.currentExperiment.cases&&state.currentExperiment.cases.length)await selectCase(state.currentExperiment.cases[0].case_id);else{state.currentCase=null;state.currentReplay=null;renderReplayPoint();renderComparison();renderTrendChart()}}
     async function selectCase(caseId){if(!state.currentExperiment)return;state.currentCase=state.currentExperiment.cases.find(item=>item.case_id===caseId)||null;state.currentReplay=await api(`/api/v1/experiments/${state.currentExperiment.experiment_id}/cases/${caseId}/replay`);renderCaseList();renderComparison();renderTrendChart();setupReplay()}
     function renderComparison(){
       const box=document.getElementById('comparisonTable');const comparison=state.currentCase?.comparison||[];
@@ -269,7 +290,7 @@ const { trendChart, spectrumChart, sinrChart, comparisonChart } = createDashboar
       document.getElementById('dataSources').innerHTML='';
       document.getElementById('caseList').innerHTML='';
       document.getElementById('comparisonTable').innerHTML='<div class="empty">暂无对比结果</div>';
-      comparisonChart.clear();trendChart.clear()
+      comparisonChart.clear();trendChart.clear();const casePager=document.getElementById('casePager');if(casePager)casePager.innerHTML=''
     }
     async function deleteCurrentExperiment(){
       if(!state.currentExperiment){window.alert('请先选择要删除的实验记录。');return}
@@ -301,6 +322,7 @@ function exposeDashboardActions(){
     selectExperiment,
     selectCase,
     renderReplayPoint,
+    setListPage,
     refreshEnhancementPanels,
     askAgent,
     refreshAgentStatus,
@@ -316,8 +338,9 @@ function exposeDashboardActions(){
 
 export function initDashboardPage(){
   exposeDashboardActions();
+  initPageTabs();
   document.addEventListener('click',event=>{const row=event.target.closest?.('.link-row[data-link-id]');if(!row)return;selectLink(row.dataset.linkId)});
-  window.addEventListener('resize',()=>{trendChart.resize();spectrumChart.resize();sinrChart.resize();comparisonChart.resize()});
+  window.addEventListener('resize',resizeCharts);
   initViewer();
   loadExperiments();
   loadScenarioMode();

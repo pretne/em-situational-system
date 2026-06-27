@@ -1,13 +1,13 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>电磁态势科研验证平台</title>
   <script src="https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/Cesium.js"></script>
-  <link href="https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
+  <link href="https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
-  <link href="css/styles.css" rel="stylesheet" />
+  <link href="css/styles.css" rel="stylesheet">
 </head>
 <body>
   <header>
@@ -16,7 +16,7 @@
       <div class="subtle">实验编排、批量评测、结果回放与三维解释</div>
     </div>
     <div>
-      <div class="button-row" style="justify-content:flex-end;">
+      <div class="button-row header-actions">
         <button onclick="setScenarioMode('simulation')">仿真数据</button>
         <button onclick="setScenarioMode('online')">在线真实数据</button>
         <button onclick="refreshLiveView({realtime:true,refreshSources:true})">刷新态势</button>
@@ -24,79 +24,117 @@
         <button onclick="runLivePrediction()">即时预测</button>
         <button onclick="runLiveCompletion()">即时补全</button>
       </div>
-      <div id="modeStatus" class="subtle" style="margin-top:6px;text-align:right;">数据模式: 加载中</div>
+      <div id="modeStatus" class="subtle mode-status">数据模式: 加载中</div>
     </div>
   </header>
+  <nav class="page-tabs" aria-label="主导航">
+    <button class="tab-button active" data-page="live">实时态势</button>
+    <button class="tab-button" data-page="experiment">实验评测</button>
+    <button class="tab-button" data-page="analysis">分析工具</button>
+    <button class="tab-button" data-page="charts">图表监测</button>
+  </nav>
   <main>
-    <aside>
-      <div class="panel">
-        <div class="panel-title"><h2>实验配置</h2></div>
-        <div class="form-grid">
-          <label>场景文件<input id="scenarioPaths" value="tle_online_v0.json,real_data_demo_v0.json" /></label>
-          <label>观测率<input id="observationRates" value="0.25,0.4" /></label>
-          <label>预测时域(秒)<input id="predictionHorizons" value="60,300" /></label>
-          <label>仿真步数<input id="simulationSteps" type="number" min="1" max="240" value="12" /></label>
-          <label>步进间隔(秒)<input id="stepDeltaSec" type="number" min="1" max="600" value="5" /></label>
-          <label>导出格式<input id="exportFormats" value="json,csv" /></label>
+    <section class="global-globe">
+      <div class="global-globe-layout">
+        <div class="globe-wrap">
+          <div id="cesiumContainer"></div>
         </div>
-        <div style="margin:10px 0 8px;font-size:12px;color:var(--muted)">补全方法</div>
-        <div class="checkbox-grid">
-          <label class="checkbox-item"><input type="checkbox" value="kriging" checked />kriging</label>
-          <label class="checkbox-item"><input type="checkbox" value="idw" checked />idw</label>
-          <label class="checkbox-item"><input type="checkbox" value="knn" checked />knn</label>
-          <label class="checkbox-item"><input type="checkbox" value="mae" checked />mae</label>
-        </div>
-        <label style="margin-top:10px;">备注<textarea id="experimentNotes">科研验证基线批量实验</textarea></label>
-        <div class="button-row" style="margin-top:10px;">
-          <button class="primary" onclick="createAndRunExperiment()">创建并运行</button>
-          <button onclick="loadExperiments()">刷新列表</button>
+        <div class="panel globe-inspector">
+          <div class="panel-title"><h2>三维态势视图</h2></div>
+          <div id="selectedInfo" class="empty">点击卫星节点查看位置与速度。</div>
+          <div id="liveExplanation" class="subtle live-explanation">等待态势数据。</div>
         </div>
       </div>
-      <div class="panel">
-        <div class="panel-title">
-          <h2>实验列表</h2>
-          <div class="button-row">
-            <button onclick="deleteCurrentExperiment()">删除当前</button>
-            <button onclick="clearAllExperiments()">清空全部</button>
+    </section>
+
+    <div class="page-stack">
+    <section class="workspace page active" id="page-live">
+      <div class="grid-4">
+        <div class="panel">
+          <div class="panel-title"><h2>当前链路与告警</h2></div>
+          <div class="note-list">
+            <div><span>场景</span> <span id="liveScenarioName">-</span></div>
+            <div><span>时刻</span> <span id="liveTimestamp">-</span></div>
+            <div><span>可见链路</span> <span id="liveVisibleLinks">-</span></div>
+            <div><span>高风险链路</span> <span id="liveHighRisk">-</span></div>
           </div>
+          <div class="field-caption">当前数据源</div>
+          <div id="liveDataSources" class="pill-row"></div>
+          <div class="field-caption">实时告警</div>
+          <div id="alertsList" class="list"></div>
         </div>
-        <div id="experimentList" class="list"></div>
-      </div>
-    </aside>
-    <section class="workspace">
-      <div class="hero-grid">
-        <div class="globe-wrap"><div id="cesiumContainer"></div><div class="globe-overlay"><h3>三维态势视图</h3><div id="selectedInfo" class="empty">点击卫星节点查看位置与速度。</div><div id="liveExplanation" class="subtle" style="margin-top:10px;line-height:1.6;">等待态势数据。</div></div></div>
-        <div class="panel"><div class="panel-title"><h2>当前链路与告警</h2></div><div class="note-list"><div><span>场景</span> <span id="liveScenarioName">-</span></div><div><span>时刻</span> <span id="liveTimestamp">-</span></div><div><span>可见链路</span> <span id="liveVisibleLinks">-</span></div><div><span>高风险链路</span> <span id="liveHighRisk">-</span></div></div><div style="margin:12px 0 8px;font-size:12px;color:var(--muted)">当前数据源</div><div id="liveDataSources" class="pill-row"></div><div style="margin:12px 0 8px;font-size:12px;color:var(--muted)">实时告警</div><div id="alertsList" class="list"></div></div>
-      </div>      <div class="grid-3">
         <div class="panel"><div class="panel-title"><h2>频谱资源</h2><button onclick="refreshEnhancementPanels()">刷新</button></div><div id="spectrumResourcePanel" class="note-list"><div class="empty">等待态势数据。</div></div></div>
         <div class="panel"><div class="panel-title"><h2>风险热力</h2></div><div id="heatmapPanel" class="note-list"><div class="empty">等待态势数据。</div></div></div>
-        <div class="panel"><div class="panel-title"><h2>AI Agent</h2><div class="button-row"><button onclick="refreshAgentStatus()">状态</button><button onclick="askAgent()">提问</button></div></div><textarea id="agentQuestion" placeholder="为什么当前链路风险升高？">为什么当前链路风险升高？</textarea><div id="agentAnswer" class="note-list" style="margin-top:10px;"><div class="empty">等待提问。</div></div></div>
-      </div>      <div class="grid-3">
-        <div class="panel"><div class="panel-title"><h2>星座与轨道入口</h2><button onclick="generateConstellationFromUi()">生成</button></div><div class="form-grid"><label>卫星数<input id="genSatelliteCount" type="number" min="1" max="3000" value="50" /></label><label>轨道面<input id="genPlanes" type="number" min="1" max="120" value="5" /></label><label>高度 km<input id="genAltitude" type="number" min="160" max="2000" value="550" /></label><label>倾角 deg<input id="genInclination" type="number" min="0" max="180" value="53" /></label></div><div id="orbitCatalogPanel" class="note-list" style="margin-top:10px;"><div class="empty">等待轨道数据。</div></div><div class="button-row" style="margin-top:10px;"><button onclick="refreshInterOpsPanels()">刷新轨道</button><button onclick="loadDemoOrbitElements()">加载轨道样例</button></div></div>
-        <div class="panel"><div class="panel-title"><h2>分析范围</h2><button onclick="applyAnalysisScopeFromUi()">应用</button></div><div class="form-grid"><label>区域<select id="scopeRegion"><option value="global">global</option><option value="sgl">sgl</option><option value="isl">isl</option></select></label><label>最低频率 GHz<input id="scopeFreqMin" value="" placeholder="例如 12" /></label><label>最高频率 GHz<input id="scopeFreqMax" value="" placeholder="例如 18" /></label><label>经纬度框<input id="scopeBounds" value="" placeholder="latMin,latMax,lonMin,lonMax" /></label></div><div id="scopeResultPanel" class="note-list" style="margin-top:10px;"><div class="empty">尚未设置。</div></div></div>
-        <div class="panel"><div class="panel-title"><h2>参考与反馈</h2><button onclick="submitFeedbackFromUi()">提交反馈</button></div><textarea id="feedbackNotes" placeholder="记录人工判断或修正意见">当前态势样本已人工复核</textarea><div class="button-row" style="margin-top:10px;"><button onclick="loadItuReferences()">ITU 参考</button><button onclick="refreshFeedbackList()">反馈列表</button></div><div id="referenceFeedbackPanel" class="note-list" style="margin-top:10px;"><div class="empty">等待查询。</div></div></div>
-      </div>      <div class="panel"><div class="panel-title"><h2>实验摘要</h2><div class="button-row"><button onclick="exportCurrentExperiment('json')">导出 JSON</button><button onclick="exportCurrentExperiment('csv')">导出 CSV</button></div></div>
+        <div class="panel"><div class="panel-title"><h2>AI Agent</h2><div class="button-row"><button onclick="refreshAgentStatus()">状态</button><button onclick="askAgent()">提问</button></div></div><textarea id="agentQuestion" placeholder="为什么当前链路风险升高？">为什么当前链路风险升高？</textarea><div id="agentAnswer" class="note-list panel-output"><div class="empty">等待提问。</div></div></div>
+      </div>
+    </section>
+
+    <section class="workspace page" id="page-experiment">
+      <div class="split-layout">
+        <div class="panel">
+          <div class="panel-title"><h2>实验配置</h2></div>
+          <div class="form-grid">
+            <label>场景文件<input id="scenarioPaths" value="tle_online_v0.json,real_data_demo_v0.json"></label>
+            <label>观测率<input id="observationRates" value="0.25,0.4"></label>
+            <label>预测时域(秒)<input id="predictionHorizons" value="60,300"></label>
+            <label>仿真步数<input id="simulationSteps" type="number" min="1" max="240" value="12"></label>
+            <label>步进间隔(秒)<input id="stepDeltaSec" type="number" min="1" max="600" value="5"></label>
+            <label>导出格式<input id="exportFormats" value="json,csv"></label>
+          </div>
+          <div class="field-caption">补全方法</div>
+          <div class="checkbox-grid">
+            <label class="checkbox-item"><input type="checkbox" value="kriging" checked>kriging</label>
+            <label class="checkbox-item"><input type="checkbox" value="idw" checked>idw</label>
+            <label class="checkbox-item"><input type="checkbox" value="knn" checked>knn</label>
+            <label class="checkbox-item"><input type="checkbox" value="mae" checked>mae</label>
+          </div>
+          <label class="notes-field">备注<textarea id="experimentNotes">科研验证基线批量实验</textarea></label>
+          <div class="button-row block-actions">
+            <button class="primary" onclick="createAndRunExperiment()">创建并运行</button>
+            <button onclick="loadExperiments()">刷新列表</button>
+          </div>
+        </div>
+        <div class="panel">
+          <div class="panel-title">
+            <h2>实验列表</h2>
+            <div class="button-row">
+              <button onclick="deleteCurrentExperiment()">删除当前</button>
+              <button onclick="clearAllExperiments()">清空全部</button>
+            </div>
+          </div>
+          <div id="experimentList" class="list paged-list"></div>
+          <div class="pager" id="experimentPager"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><h2>实验摘要</h2><div class="button-row"><button onclick="exportCurrentExperiment('json')">导出 JSON</button><button onclick="exportCurrentExperiment('csv')">导出 CSV</button></div></div>
         <div id="summaryStats" class="stats"></div>
         <div id="summaryText" class="empty">请选择实验。</div>
-        <div id="dataSources" class="pill-row" style="margin-top:10px;"></div>
+        <div id="dataSources" class="pill-row panel-output"></div>
       </div>
       <div class="grid-2">
-        <div class="panel"><div class="panel-title"><h2>算法对比</h2></div><div id="comparisonChart" class="chart"></div><div id="comparisonTable" class="table-wrap" style="margin-top:10px;"></div></div>
-        <div class="panel"><div class="panel-title"><h2>实验回放</h2></div><div class="replay-row"><input id="replaySlider" type="range" min="0" max="0" value="0" oninput="renderReplayPoint()" /><div id="replayIndex" class="subtle">0 / 0</div></div><div id="replayStats" class="note-list"></div><div id="caseList" class="list" style="margin-top:10px;"></div></div>
+        <div class="panel"><div class="panel-title"><h2>算法对比</h2></div><div id="comparisonChart" class="chart"></div><div id="comparisonTable" class="table-wrap panel-output"></div></div>
+        <div class="panel"><div class="panel-title"><h2>实验回放</h2></div><div class="replay-row"><input id="replaySlider" type="range" min="0" max="0" value="0" oninput="renderReplayPoint()"><div id="replayIndex" class="subtle">0 / 0</div></div><div id="replayStats" class="note-list"></div><div id="caseList" class="list paged-list panel-output"></div><div class="pager" id="casePager"></div></div>
       </div>
+    </section>
+
+    <section class="workspace page" id="page-analysis">
       <div class="grid-3">
+        <div class="panel"><div class="panel-title"><h2>星座与轨道入口</h2><button onclick="generateConstellationFromUi()">生成</button></div><div class="form-grid"><label>卫星数<input id="genSatelliteCount" type="number" min="1" max="3000" value="50"></label><label>轨道面<input id="genPlanes" type="number" min="1" max="120" value="5"></label><label>高度 km<input id="genAltitude" type="number" min="160" max="2000" value="550"></label><label>倾角 deg<input id="genInclination" type="number" min="0" max="180" value="53"></label></div><div id="orbitCatalogPanel" class="note-list panel-output"><div class="empty">等待轨道数据。</div></div><div class="button-row block-actions"><button onclick="refreshInterOpsPanels()">刷新轨道</button><button onclick="loadDemoOrbitElements()">加载轨道样例</button></div></div>
+        <div class="panel"><div class="panel-title"><h2>分析范围</h2><button onclick="applyAnalysisScopeFromUi()">应用</button></div><div class="form-grid"><label>区域<select id="scopeRegion"><option value="global">global</option><option value="sgl">sgl</option><option value="isl">isl</option></select></label><label>最低频率 GHz<input id="scopeFreqMin" value="" placeholder="例如 12"></label><label>最高频率 GHz<input id="scopeFreqMax" value="" placeholder="例如 18"></label><label>经纬度框<input id="scopeBounds" value="" placeholder="latMin,latMax,lonMin,lonMax"></label></div><div id="scopeResultPanel" class="note-list panel-output"><div class="empty">尚未设置。</div></div></div>
+        <div class="panel"><div class="panel-title"><h2>参考与反馈</h2><button onclick="submitFeedbackFromUi()">提交反馈</button></div><textarea id="feedbackNotes" placeholder="记录人工判断或修正意见">当前态势样本已人工复核</textarea><div class="button-row block-actions"><button onclick="loadItuReferences()">ITU 参考</button><button onclick="refreshFeedbackList()">反馈列表</button></div><div id="referenceFeedbackPanel" class="note-list panel-output"><div class="empty">等待查询。</div></div></div>
+      </div>
+    </section>
+
+    <section class="workspace page" id="page-charts">
+      <div class="grid-3 chart-grid">
         <div class="panel"><div class="panel-title"><h2>趋势曲线</h2></div><div id="trendChart" class="chart"></div></div>
         <div class="panel"><div class="panel-title"><h2>实时频谱</h2></div><div id="spectrumChart" class="chart"></div></div>
         <div class="panel"><div class="panel-title"><h2>实时 SINR</h2></div><div id="sinrChart" class="chart"></div></div>
       </div>
     </section>
+    </div>
   </main>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>
-
-
-
-
-
-
