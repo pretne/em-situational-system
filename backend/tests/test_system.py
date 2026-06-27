@@ -261,3 +261,145 @@ def test_real_external_spectrum_and_jammer_import(tmp_path):
     assert snap.spectrum_grid.completion_method == "real_observation"
     assert sum(snap.spectrum_grid.observed_mask) == 2
     assert any(abs(power + 70.0) < 1e-6 for power in snap.spectrum_grid.power_dbm)
+
+
+def test_enhanced_link_budget_and_spectrum_resources(manager):
+    snap = manager.get_snapshot()
+    visible = [link for link in snap.links if link.visible]
+    assert visible
+    link = visible[0]
+    assert link.propagation_loss["total_loss_db"] >= link.propagation_loss["free_space_loss_db"]
+    assert "capacity_mbps" in link.performance_metrics
+    assert "availability_percent" in link.performance_metrics
+    assert "passed" in link.physical_consistency
+    assert snap.spectrum_resources["summary"]["allocation_count"] >= len(visible[:1])
+    assert "conflicts" in snap.spectrum_resources
+    assert snap.situation_heatmap["summary"]["hotspot_count"] >= 0
+    assert snap.kpi["visible_links"] == len(visible)
+
+
+def test_forecast_agent_and_batch_export(manager):
+    for _ in range(2):
+        manager.step()
+    from app.models.schemas import AgentChatRequest, ForecastRequest
+
+    forecast = manager.forecast(ForecastRequest(horizons_s=[30, 60]))
+    assert len(forecast["multi_scale"]) == 2
+    assert forecast["multi_scale"][0]["horizon_sec"] == 30
+
+    answer = manager.agent_chat(AgentChatRequest(question="为什么当前链路风险升高？"))
+    assert answer["mode"] in {"offline", "online"}
+    assert answer["answer"]
+    assert "recommendations" in answer
+
+    batch = manager.batch_export(start_sec=0, end_sec=10, step_sec=10)
+    assert batch["mode"] == "offline-batch"
+    assert len(batch["items"]) == 2
+
+
+def test_analysis_scope_and_capabilities(manager):
+    from app.models.schemas import AnalysisScopeRequest
+
+    result = manager.configure_analysis_scope(AnalysisScopeRequest(region="global"))
+    assert result["status"] == "ok"
+    assert result["analysis_scope"]["region"] == "global"
+    capabilities = manager.capabilities()
+    assert "P.525" in capabilities["propagation"]
+    assert "/agent/chat" in capabilities["apis"]
+
+
+def test_interference_style_orbit_and_reference_interfaces(manager, tmp_path, monkeypatch):
+    monkeypatch.setattr("app.services.feedback.FEEDBACK_STORE", tmp_path / "feedback.jsonl")
+    monkeypatch.setattr("app.services.scenario_manager.FEEDBACK_STORE", tmp_path / "feedback.jsonl", raising=False)
+
+    generated = manager.generate_constellation({"satellite_count": 12, "planes": 3, "altitude_km": 560, "inclination_deg": 54})
+    assert generated["status"] == "ok"
+    assert generated["satellite_count"] == 12
+    assert manager.orbit_catalog()["orbit_source"]["type"] == "walker"
+
+    tle_text = "ISS\n1 25544U 98067A   24169.50000000  .00016717  00000+0  10270-3 0  9990\n2 25544  51.6410 281.2065 0004932 146.5159 300.8432 15.50000000000019\n"
+    loaded_tle = manager.load_tle_catalog({"tle_text": tle_text})
+    assert loaded_tle["satellite_count"] == 1
+    assert manager.tle_catalog()["count"] == 1
+
+    loaded_orbit = manager.load_orbital_elements({"orbital_elements": [{"id": "orb_a", "altitude_km": 600, "inclination_deg": 55, "raan_deg": 10, "mean_anomaly_deg": 20}]})
+    assert loaded_orbit["satellite_count"] == 1
+    assert manager.orbit_catalog()["orbital_elements_catalog"]["count"] == 1
+
+    refs = manager.itu_references()
+    assert "ITU-R P.525" in refs["propagation_standards"]
+    assert "ITU-R SM.328" in refs["spectrum_standards"]
+
+    feedback = manager.submit_feedback({"link_id": "orb_a", "label": "moderate", "notes": "pytest"})
+    assert feedback["status"] == "accepted"
+    assert manager.feedback_samples()["count"] >= 1
+
+    query = manager.query_view({"view": "heatmap"})
+    assert "situation_heatmap" in query
+
+
+def test_analysis_scope_filters_snapshot_links(manager):
+    from app.models.schemas import AnalysisScopeRequest
+
+    baseline = manager.get_snapshot()
+    manager.configure_analysis_scope(AnalysisScopeRequest(region="sgl"))
+    scoped = manager.get_snapshot()
+    assert scoped.kpi["analysis_scope_applied"] is True
+    assert all(link.link_type.value == "sgl" for link in scoped.links)
+    assert len(scoped.links) <= len(baseline.links)
+
+
+def test_agent_online_openai_compatible_fallback_path(manager, monkeypatch):
+    from app.models.schemas import AgentChatRequest
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": "在线解释：当前链路风险由 SINR 和干扰源共同驱动。"}}]}
+
+    class FakeClient:
+        def __init__(self, timeout):
+            self.timeout = timeout
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def post(self, url, json, headers):
+            assert url.endswith("/chat/completions")
+            assert headers["Authorization"] == "Bearer test-key"
+            assert "messages" in json
+            return FakeResponse()
+
+    monkeypatch.setenv("LLM_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_BASE_URL", "https://example.invalid/v1")
+    monkeypatch.setenv("LLM_MODEL", "unit-test-model")
+    monkeypatch.setattr("app.services.agent.httpx.Client", FakeClient)
+
+    answer = manager.agent_chat(AgentChatRequest(question="解释当前风险", include_context=True))
+    assert answer["mode"] == "online"
+    assert answer["model"] == "unit-test-model"
+    assert "在线解释" in answer["answer"]
+    assert answer["evidence"]
+
+
+def test_query_view_additional_aggregations(manager):
+    kpi = manager.query_view({"view": "kpi"})
+    assert "kpi" in kpi
+    assert "full_counts" in kpi
+
+    conflicts = manager.query_view({"view": "conflicts", "limit": 5})
+    assert "conflicts" in conflicts
+    assert conflicts["count"] >= len(conflicts["conflicts"])
+
+    refs = manager.query_view({"view": "itu"})
+    assert "propagation_standards" in refs
+
+    timed = manager.query_view({"view": "snapshot", "time_s": 30})
+    assert "timestamp" in timed
+    assert timed["scenario_id"] == manager.scenario.scenario_id

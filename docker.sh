@@ -1,15 +1,27 @@
-﻿#!/usr/bin/env bash
+#!/usr/bin/env bash
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ENV_FILE="${SCRIPT_DIR}/.env.docker"
 COMPOSE_FILE="${SCRIPT_DIR}/docker-compose.yml"
+DEV_COMPOSE_FILE="${SCRIPT_DIR}/docker-compose.dev.yml"
 
 compose() {
   if docker compose version >/dev/null 2>&1; then
     docker compose -f "${COMPOSE_FILE}" --env-file "${ENV_FILE}" "$@"
   elif command -v docker-compose >/dev/null 2>&1; then
     docker-compose -f "${COMPOSE_FILE}" --env-file "${ENV_FILE}" "$@"
+  else
+    echo "Docker Compose is not available. Install Docker Desktop or docker compose plugin." >&2
+    exit 1
+  fi
+}
+
+compose_dev() {
+  if docker compose version >/dev/null 2>&1; then
+    docker compose -f "${COMPOSE_FILE}" -f "${DEV_COMPOSE_FILE}" --env-file "${ENV_FILE}" "$@"
+  elif command -v docker-compose >/dev/null 2>&1; then
+    docker-compose -f "${COMPOSE_FILE}" -f "${DEV_COMPOSE_FILE}" --env-file "${ENV_FILE}" "$@"
   else
     echo "Docker Compose is not available. Install Docker Desktop or docker compose plugin." >&2
     exit 1
@@ -24,6 +36,20 @@ require_env() {
   fi
 }
 
+get_env() {
+  local key="$1"
+  local default_value="$2"
+  local value=""
+  if [ -f "${ENV_FILE}" ]; then
+    value="$(awk -F= -v key="${key}" '$1 == key {print substr($0, index($0, "=") + 1); exit}' "${ENV_FILE}")"
+  fi
+  if [ -n "${value}" ]; then
+    printf '%s' "${value}"
+  else
+    printf '%s' "${default_value}"
+  fi
+}
+
 usage() {
   cat <<EOF
 Docker helper
@@ -32,6 +58,7 @@ Usage: $(basename "$0") <command> [args]
 
 Commands:
   up                 Build and start all services in the background
+  up-dev             Build and start with source/static bind mounts
   down               Stop services, keep named volumes
   restart            Restart services
   build              Build images
@@ -43,7 +70,8 @@ Commands:
   shell-db           Open psql in the Postgres container
   exec <svc> <cmd>   Execute a command in a service container
   clean              Stop services and remove named volumes/images after confirmation
-  config             Render the merged Compose config
+  config             Render the production Compose config
+  config-dev         Render the development Compose config
   help               Show this message
 EOF
 }
@@ -56,6 +84,11 @@ case "${cmd}" in
     require_env
     compose up -d --build
     compose ps
+    ;;
+  up-dev)
+    require_env
+    compose_dev up -d --build
+    compose_dev ps
     ;;
   down)
     require_env
@@ -83,13 +116,15 @@ case "${cmd}" in
     ;;
   health)
     require_env
+    api_port="$(get_env API_PORT 8000)"
+    web_port="$(get_env WEB_PORT 80)"
     compose ps
     echo
-    echo "API health:"
-    curl -fsS http://127.0.0.1:${API_PORT:-8000}/health || true
+    echo "API health: http://127.0.0.1:${api_port}/health"
+    curl -fsS "http://127.0.0.1:${api_port}/health" || true
     echo
-    echo "Web health:"
-    curl -fsS http://127.0.0.1:${WEB_PORT:-80}/health || true
+    echo "Web health: http://127.0.0.1:${web_port}/health"
+    curl -fsS "http://127.0.0.1:${web_port}/health" || true
     echo
     ;;
   shell-api)
@@ -98,7 +133,9 @@ case "${cmd}" in
     ;;
   shell-db)
     require_env
-    compose exec postgres psql -U "${POSTGRES_USER:-ems}" -d "${POSTGRES_DB:-ems}"
+    db_user="$(get_env POSTGRES_USER ems)"
+    db_name="$(get_env POSTGRES_DB ems)"
+    compose exec postgres psql -U "${db_user}" -d "${db_name}"
     ;;
   exec)
     require_env
@@ -114,6 +151,10 @@ case "${cmd}" in
   config)
     require_env
     compose config
+    ;;
+  config-dev)
+    require_env
+    compose_dev config
     ;;
   help|--help|-h)
     usage

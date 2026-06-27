@@ -1,0 +1,10 @@
+services:
+  api:
+    volumes:
+      - ./backend:/app
+      - ./data:/data
+      - ./frontend/static:/static:ro
+
+  web:
+    volumes:
+      - ./frontend/static:/usr/share/nginx/html:ro

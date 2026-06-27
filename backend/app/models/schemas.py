@@ -1,4 +1,4 @@
-"""Pydantic models for API and internal data exchange."""
+﻿"""Pydantic models for API and internal data exchange."""
 
 from datetime import datetime
 from enum import Enum
@@ -132,6 +132,18 @@ class LinkState(BaseModel):
     sinr_db: float = -999
     risk_level: RiskLevel = RiskLevel.NORMAL
     confidence: float = 1.0
+    snr_db: float = -999
+    inr_db: float = -999
+    noise_power_dbm: float = -999
+    ber: float = 0.5
+    capacity_mbps: float = 0.0
+    availability: dict[str, Any] = Field(default_factory=dict)
+    service_degradation_db: float = 0.0
+    propagation_loss: dict[str, Any] = Field(default_factory=dict)
+    link_budget: dict[str, Any] = Field(default_factory=dict)
+    performance_metrics: dict[str, Any] = Field(default_factory=dict)
+    physical_consistency: dict[str, Any] = Field(default_factory=dict)
+    active_jammers: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class SpectrumGrid(BaseModel):
@@ -149,6 +161,11 @@ class SituationalSnapshot(BaseModel):
     spectrum_grid: SpectrumGrid | None = None
     jammers: list[dict[str, Any]] = Field(default_factory=list)
     explanation: str = ""
+    spectrum_resources: dict[str, Any] = Field(default_factory=dict)
+    situation_heatmap: dict[str, Any] = Field(default_factory=dict)
+    kpi: dict[str, Any] = Field(default_factory=dict)
+    full_counts: dict[str, int] = Field(default_factory=dict)
+    rendered_counts: dict[str, int] = Field(default_factory=dict)
 
 
 class AlertTrace(BaseModel):
@@ -172,6 +189,27 @@ class DownstreamAlert(BaseModel):
 class PredictionRequest(BaseModel):
     horizon_sec: int = Field(300, ge=30, le=600)
     link_ids: list[str] | None = None
+
+
+class ForecastRequest(BaseModel):
+    horizons_s: list[int] = Field(default_factory=lambda: [30, 60, 300, 600])
+    link_ids: list[str] | None = None
+
+
+class AnalysisScopeRequest(BaseModel):
+    region: str = "global"
+    lat_min: float | None = None
+    lat_max: float | None = None
+    lon_min: float | None = None
+    lon_max: float | None = None
+    freq_min_hz: float | None = None
+    freq_max_hz: float | None = None
+
+
+class AgentChatRequest(BaseModel):
+    question: str = ""
+    include_context: bool = True
+    history: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class CompletionRequest(BaseModel):
@@ -308,3 +346,4 @@ class ExperimentRun(BaseModel):
     exports: list[ExperimentExportPayload] = Field(default_factory=list)
     result_dir: str = ""
     errors: list[str] = Field(default_factory=list)
+

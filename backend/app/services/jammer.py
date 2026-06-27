@@ -1,4 +1,4 @@
-"""Multi-source electromagnetic jammer modeling."""
+﻿"""Multi-source electromagnetic jammer modeling."""
 
 from __future__ import annotations
 
@@ -97,6 +97,93 @@ class JammerEngine:
         )
         return rx_power
 
+
+    @staticmethod
+    def spectrum_overlap_fraction(link_freq_hz: float, link_bw_hz: float, jammer_freq_hz: float, jammer_bw_hz: float, style: JammingStyle) -> float:
+        link_min = link_freq_hz - link_bw_hz / 2
+        link_max = link_freq_hz + link_bw_hz / 2
+        jam_min = jammer_freq_hz - jammer_bw_hz / 2
+        jam_max = jammer_freq_hz + jammer_bw_hz / 2
+        overlap = max(0.0, min(link_max, jam_max) - max(link_min, jam_min))
+        direct = min(1.0, overlap / max(link_bw_hz, 1.0))
+        if direct > 0:
+            return direct
+        gap = max(0.0, max(link_min, jam_min) - min(link_max, jam_max))
+        guard = max(link_bw_hz, jammer_bw_hz)
+        if style == JammingStyle.ADJACENT_CHANNEL:
+            return max(0.0, min(0.35, 0.35 * (1.0 - gap / max(guard, 1.0))))
+        if style in {JammingStyle.BARRAGE, JammingStyle.SWEEP, JammingStyle.BURST_COLLISION}:
+            return max(0.0, min(0.2, 0.2 * (1.0 - gap / max(guard * 2, 1.0))))
+        return 0.0
+
+    @staticmethod
+    def _style_gain_db(style: JammingStyle) -> float:
+        return {
+            JammingStyle.CO_CHANNEL: 5.5,
+            JammingStyle.ADJACENT_CHANNEL: -4.5,
+            JammingStyle.BARRAGE: 2.0,
+            JammingStyle.NARROWBAND_SPOT: 4.0,
+            JammingStyle.SWEEP: -1.5,
+            JammingStyle.PULSE: 2.8,
+            JammingStyle.DECEPTIVE: 1.5,
+            JammingStyle.NOISE: 0.5,
+            JammingStyle.BURST_COLLISION: 2.2,
+        }.get(style, 0.0)
+
+    @staticmethod
+    def _service_degradation_db(jammer: JammerModel) -> float:
+        if jammer.jamming_style == JammingStyle.DECEPTIVE:
+            return 3.5
+        if jammer.jamming_style == JammingStyle.BURST_COLLISION:
+            return 1.8
+        return 0.0
+
+    def interference_detail(self, jammer: JammerModel, rx_ecef, link_freq_hz: float, link_bw_hz: float, when: datetime) -> dict:
+        import numpy as np
+        j_ecef = self.jammer_ecef(jammer, when)
+        dist_m = max(np.linalg.norm(rx_ecef - j_ecef), 1.0)
+        eff_bw = effective_jamming_bandwidth(jammer.jamming_style, jammer.bandwidth_hz)
+        overlap = self.spectrum_overlap_fraction(link_freq_hz, link_bw_hz, jammer.center_freq_hz, eff_bw, jammer.jamming_style)
+        if overlap <= 0:
+            return {"id": jammer.id, "rx_power_dbm": -999.0, "overlap": 0.0}
+        fspl = 20 * math.log10(dist_m) + 20 * math.log10(max(link_freq_hz, 1.0)) - 147.55
+        activity_factor = 0.35 if jammer.jamming_style == JammingStyle.PULSE else 1.0
+        if jammer.jamming_style == JammingStyle.BURST_COLLISION:
+            activity_factor = 0.5
+        rx_power = (
+            jammer.tx_power_dbm
+            + jammer.antenna_gain_dbi
+            + self._style_gain_db(jammer.jamming_style)
+            - fspl
+            + 10 * math.log10(max(overlap, 0.02))
+            + 10 * math.log10(activity_factor)
+        )
+        return {
+            "id": jammer.id,
+            "name": jammer.name,
+            "type": jammer.source_type.value,
+            "mode": jammer.jamming_style.value,
+            "rx_power_dbm": round(rx_power, 2),
+            "overlap": round(overlap, 3),
+            "center_freq_hz": jammer.center_freq_hz,
+            "bandwidth_hz": jammer.bandwidth_hz,
+            "distance_km": round(dist_m / 1000.0, 3),
+            "activity_factor": activity_factor,
+            "service_degradation_db": self._service_degradation_db(jammer),
+        }
+
+    def total_interference_details(self, rx_ecef, link_freq_hz: float, link_bw_hz: float, when: datetime) -> tuple[float, list[dict]]:
+        active_jammers = []
+        linear_sum = 0.0
+        for jammer in self.jammers:
+            detail = self.interference_detail(jammer, rx_ecef, link_freq_hz, link_bw_hz, when)
+            p_dbm = detail["rx_power_dbm"]
+            if p_dbm > -120:
+                linear_sum += 10 ** (p_dbm / 10)
+                active_jammers.append(detail)
+        if linear_sum <= 0:
+            return -999.0, []
+        return 10 * math.log10(linear_sum), active_jammers
     def total_interference_dbm(self, rx_ecef, link_freq_hz: float, link_bw_hz: float,
                                when: datetime) -> tuple[float, list[str]]:
         """Combine multiple jammers (power sum in linear domain)."""
@@ -112,3 +199,4 @@ class JammerEngine:
             return -999.0, []
         total_dbm = 10 * math.log10(linear_sum)
         return total_dbm, active_jammers
+

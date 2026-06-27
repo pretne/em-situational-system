@@ -99,7 +99,15 @@ em-situational-system/
 │   └── requirements.txt
 ├── frontend/
 │   ├── static/
-│   │   └── index.html              # SPA 前端 (CesiumJS + ECharts)
+│   │   ├── index.html              # SPA 入口页面
+│   │   ├── css/
+│   │   │   └── styles.css          # 页面样式
+│   │   └── js/
+│   │       ├── main.js             # 前端模块入口
+│   │       ├── pages/              # 页面编排层
+│   │       ├── components/         # 可复用 UI/图表组件
+│   │       ├── services/           # API 调用与外部服务
+│   │       └── state/              # 页面状态模型
 │   ├── Dockerfile                  # Nginx 静态服务
 │   └── nginx.conf                  # 反向代理配置
 ├── data/
@@ -264,7 +272,7 @@ em-situational-system/
 
 ## 前端可视化
 
-单页面应用 (`frontend/static/index.html`)，基于 CesiumJS + ECharts，无构建工具依赖。
+前端静态资源位于 `frontend/static/`，入口页为 `index.html`。源码按 `js/main.js`、`js/pages/`、`js/components/`、`js/services/`、`js/state/` 分层组织，当前仍基于浏览器 ES Modules、CesiumJS 与 ECharts，无构建工具依赖。
 
 ### 功能布局
 

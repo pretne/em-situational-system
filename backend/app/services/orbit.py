@@ -1,4 +1,4 @@
-"""Walker/TLE constellation generation and orbital propagation."""
+﻿"""Walker/TLE constellation generation and orbital propagation."""
 
 from __future__ import annotations
 
@@ -45,6 +45,29 @@ def generate_walker_constellation(
             ))
     return satellites
 
+
+def generate_orbital_elements_constellation(records: list[dict], epoch: datetime) -> list[SatelliteModel]:
+    """Generate satellite metadata from simple Keplerian/circular orbit records."""
+    satellites: list[SatelliteModel] = []
+    for index, record in enumerate(records):
+        elements = record.get("orbital_elements") or record
+        sat_id = str(record.get("id") or record.get("satellite_id") or f"orb_{index:04d}")
+        name = str(record.get("name") or f"EMS-{sat_id}")
+        altitude_km = float(elements.get("altitude_km") or elements.get("alt_km") or 550.0)
+        inclination_deg = float(elements.get("inclination_deg") or elements.get("inc_deg") or 53.0)
+        raan_deg = float(elements.get("raan_deg") or elements.get("raan") or 0.0)
+        mean_anomaly_deg = float(elements.get("mean_anomaly_deg") or elements.get("ma_deg") or elements.get("true_anomaly_deg") or 0.0)
+        plane = int(record.get("orbit_plane", elements.get("orbit_plane", index)))
+        satellites.append(SatelliteModel(
+            id=sat_id,
+            name=name,
+            tle_line1=f"ALT={altitude_km};INC={inclination_deg};RAAN={raan_deg};MA={mean_anomaly_deg};EPOCH={epoch.isoformat()}",
+            tle_line2=f"PLANE={plane};SLOT={index}",
+            orbit_plane=plane,
+        ))
+    if not satellites:
+        raise ValueError("No orbital element records were provided.")
+    return satellites
 
 def load_satellites_from_tle_text(tle_text: str, limit: int | None = None) -> list[SatelliteModel]:
     """Parse 3-line name/TLE blocks into satellite models."""
@@ -270,3 +293,4 @@ class OrbitEngine:
         radial = (vs - vt) * 0.001
         doppler = freq_hz * radial / SPEED_OF_LIGHT if range_km > 0 else 0
         return {"range_km": range_km, "doppler_hz": doppler, "delay_ms": delay_ms, "visible": range_km > 0}
+

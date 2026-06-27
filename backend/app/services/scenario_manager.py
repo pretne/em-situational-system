@@ -3,34 +3,38 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 
 from app.config import settings
 from app.models.schemas import (
+    AgentChatRequest,
+    AnalysisScopeRequest,
     CompletionRequest,
     DataMode,
     DataSourceInfo,
     DownstreamAlert,
+    ForecastRequest,
     JammerModel,
     PredictionRequest,
     ScenarioConfig,
     ScenarioModeStatus,
     SituationalSnapshot,
 )
+from app.services.agent import agent_status, chat_with_agent
 from app.services.completion import CompletionEngine
 from app.services.data_source import DataSourceService
+from app.services.feedback import feedback_count, list_feedback, submit_feedback
+from app.services.heatmap import build_situation_heatmap
 from app.services.jammer import JammerEngine
-from app.services.orbit import (
-    OrbitEngine,
-    generate_walker_constellation,
-    load_satellites_from_tle_text,
-)
+from app.services.orbit import OrbitEngine, generate_orbital_elements_constellation, generate_walker_constellation, load_satellites_from_tle_text
 from app.services.prediction import PredictionEngine
-from app.services.propagation import PropagationEngine
-from app.services.risk import RiskEngine
+from app.services.propagation import ITU_REFERENCES, PropagationEngine
 from app.services.real_data import RealObservationRepository
+from app.services.risk import RiskEngine
 from app.services.situational import SituationalEngine
+from app.services.spectrum_resource import build_spectrum_resource_model, filter_spectrum_resources
 
 
 class SimulationManager:
@@ -50,36 +54,29 @@ class SimulationManager:
         self.data_source_service = DataSourceService()
         self.data_sources: list[DataSourceInfo] = []
         self.real_observations = RealObservationRepository()
-        self.mode_paths = {
-            DataMode.SIMULATION: "demo_leo_v0.json",
-            DataMode.ONLINE: "tle_online_v0.json",
-        }
+        self.mode_paths = {DataMode.SIMULATION: "demo_leo_v0.json", DataMode.ONLINE: "tle_online_v0.json"}
         self.current_mode = DataMode.ONLINE
         self.current_scenario_path = ""
+        self.analysis_scope: dict = {"region": "global"}
         self._history: list[SituationalSnapshot] = []
         self._alerts: list[DownstreamAlert] = []
+        self._snapshot_cache_key = None
+        self._snapshot_cache: SituationalSnapshot | None = None
 
-    def _build_satellites_from_constellation(
-        self,
-        constellation: dict,
-        epoch: datetime,
-        scenario_dir: Path,
-    ) -> tuple[list, list[DataSourceInfo]]:
+    def _build_satellites_from_constellation(self, constellation: dict, epoch: datetime, scenario_dir: Path) -> tuple[list, list[DataSourceInfo]]:
         constellation_type = constellation.get("type", "walker")
         if constellation_type == "tle":
             limit = constellation.get("limit")
             if constellation.get("tle_text"):
                 tle_text = constellation["tle_text"]
-                satellites = load_satellites_from_tle_text(tle_text, limit=limit)
-                return satellites, [self.data_source_service.describe_embedded_tle(tle_text)]
+                return load_satellites_from_tle_text(tle_text, limit=limit), [self.data_source_service.describe_embedded_tle(tle_text)]
             if constellation.get("tle_source"):
-                tle_text, source_info = self.data_source_service.resolve_tle(
-                    str(constellation["tle_source"]),
-                    scenario_dir,
-                )
-                satellites = load_satellites_from_tle_text(tle_text, limit=limit)
-                return satellites, [source_info]
+                tle_text, source_info = self.data_source_service.resolve_tle(str(constellation["tle_source"]), scenario_dir)
+                return load_satellites_from_tle_text(tle_text, limit=limit), [source_info]
             raise ValueError("TLE constellation requires `tle_text` or `tle_source`")
+        if constellation_type == "orbital_elements":
+            records = constellation.get("records") or constellation.get("orbital_elements") or constellation.get("custom_orbits") or []
+            return generate_orbital_elements_constellation(records, epoch), []
         if constellation_type != "walker":
             raise ValueError(f"Unsupported constellation type: {constellation_type}")
         satellites = generate_walker_constellation(
@@ -90,7 +87,6 @@ class SimulationManager:
             epoch=epoch,
         )
         return satellites, []
-
 
     @staticmethod
     def _source_from_spec(spec) -> str | None:
@@ -109,10 +105,7 @@ class SimulationManager:
         records, info = self.data_source_service.load_records(source, scenario_dir, "jammers")
         mode = spec.get("mode", "append") if isinstance(spec, dict) else "append"
         jammers = [JammerModel(**record).model_dump(mode="json") for record in records]
-        if mode == "replace":
-            data["jammers"] = jammers
-        else:
-            data["jammers"] = list(data.get("jammers", [])) + jammers
+        data["jammers"] = jammers if mode == "replace" else list(data.get("jammers", [])) + jammers
         return [info]
 
     def _load_real_observations(self, scenario_dir: Path) -> tuple[RealObservationRepository, list[DataSourceInfo]]:
@@ -123,30 +116,15 @@ class SimulationManager:
         infos: list[DataSourceInfo] = []
         spectrum_records = []
         link_records = []
-
         spectrum_source = self._source_from_spec(external_sources.get("spectrum_observations"))
         if spectrum_source:
-            spectrum_records, info = self.data_source_service.load_records(
-                spectrum_source,
-                scenario_dir,
-                "spectrum_observations",
-            )
+            spectrum_records, info = self.data_source_service.load_records(spectrum_source, scenario_dir, "spectrum_observations")
             infos.append(info)
-
         link_source = self._source_from_spec(external_sources.get("link_observations"))
         if link_source:
-            link_records, info = self.data_source_service.load_records(
-                link_source,
-                scenario_dir,
-                "link_observations",
-            )
+            link_records, info = self.data_source_service.load_records(link_source, scenario_dir, "link_observations")
             infos.append(info)
-
-        return RealObservationRepository(
-            spectrum_records=spectrum_records,
-            link_records=link_records,
-            tolerance_sec=float(tolerance_sec) if tolerance_sec is not None else None,
-        ), infos
+        return RealObservationRepository(spectrum_records=spectrum_records, link_records=link_records, tolerance_sec=float(tolerance_sec) if tolerance_sec is not None else None), infos
 
     def load_scenario(self, scenario_path: str | Path, mode: DataMode | None = None) -> ScenarioConfig:
         path = Path(scenario_path)
@@ -158,27 +136,15 @@ class SimulationManager:
         if isinstance(data.get("epoch"), str):
             data["epoch"] = datetime.fromisoformat(data["epoch"].replace("Z", "+00:00"))
         self.scenario = ScenarioConfig(**data)
-
         constellation = self.scenario.constellation
         epoch = self.scenario.epoch
         if epoch.tzinfo is None:
             epoch = epoch.replace(tzinfo=timezone.utc)
-
-        self.satellites, self.data_sources = self._build_satellites_from_constellation(
-            constellation,
-            epoch,
-            path.parent,
-        )
+        self.satellites, self.data_sources = self._build_satellites_from_constellation(constellation, epoch, path.parent)
         self.data_sources = pre_sources + self.data_sources
         self.real_observations, observation_sources = self._load_real_observations(path.parent)
         self.data_sources.extend(observation_sources)
-        self.orbit = OrbitEngine(
-            self.satellites,
-            self.scenario.ground_stations,
-            altitude_km=constellation.get("altitude_km", 550),
-            inclination_deg=constellation.get("inclination_deg", 53),
-            epoch=epoch,
-        )
+        self.orbit = OrbitEngine(self.satellites, self.scenario.ground_stations, altitude_km=constellation.get("altitude_km", 550), inclination_deg=constellation.get("inclination_deg", 53), epoch=epoch)
         self.jammer_engine = JammerEngine(self.scenario.jammers)
         self.propagation = PropagationEngine(self.orbit, self.jammer_engine)
         self.situational = SituationalEngine(self.orbit, self.propagation, self.scenario, self.real_observations)
@@ -190,6 +156,8 @@ class SimulationManager:
         self.current_mode = mode or self._infer_mode(path.name, constellation)
         self._history.clear()
         self._alerts.clear()
+        self._snapshot_cache_key = None
+        self._snapshot_cache = None
         return self.scenario
 
     def _infer_mode(self, scenario_name: str, constellation: dict | None = None) -> DataMode:
@@ -205,27 +173,248 @@ class SimulationManager:
         return self.get_mode_status()
 
     def get_mode_status(self) -> ScenarioModeStatus:
-        return ScenarioModeStatus(
-            mode=self.current_mode,
-            scenario_path=self.current_scenario_path,
-            scenario_id=self.scenario.scenario_id if self.scenario else "",
-            scenario_name=self.scenario.name if self.scenario else "",
-            data_sources=self.get_data_sources(),
-        )
+        return ScenarioModeStatus(mode=self.current_mode, scenario_path=self.current_scenario_path, scenario_id=self.scenario.scenario_id if self.scenario else "", scenario_name=self.scenario.name if self.scenario else "", data_sources=self.get_data_sources())
+    def _apply_analysis_scope(self, snap: SituationalSnapshot) -> SituationalSnapshot:
+        scope = self.analysis_scope or {}
+        freq_min = scope.get("freq_min_hz")
+        freq_max = scope.get("freq_max_hz")
+        lat_min = scope.get("lat_min")
+        lat_max = scope.get("lat_max")
+        lon_min = scope.get("lon_min")
+        lon_max = scope.get("lon_max")
+        region = str(scope.get("region") or "global").lower()
+        if not any(value is not None for value in [freq_min, freq_max, lat_min, lat_max, lon_min, lon_max]) and region in {"", "global", "all"}:
+            return snap
+
+        def position_in_bounds(entity_id: str) -> bool:
+            if not self.orbit or not self.current_time or entity_id in self.orbit.ground_stations:
+                gs = self.orbit.ground_stations.get(entity_id) if self.orbit else None
+                if not gs:
+                    return True
+                lat, lon = gs.latitude, gs.longitude
+            else:
+                try:
+                    pos = self.orbit.propagate(entity_id, self.current_time)
+                    lat, lon = pos.get("latitude"), pos.get("longitude")
+                except Exception:
+                    return True
+            if lat is None or lon is None:
+                return True
+            if lat_min is not None and lat < float(lat_min):
+                return False
+            if lat_max is not None and lat > float(lat_max):
+                return False
+            if lon_min is not None and lon < float(lon_min):
+                return False
+            if lon_max is not None and lon > float(lon_max):
+                return False
+            return True
+
+        filtered = []
+        for link in snap.links:
+            if freq_min is not None and link.center_freq_hz < float(freq_min):
+                continue
+            if freq_max is not None and link.center_freq_hz > float(freq_max):
+                continue
+            if region in {"ground-space", "sgl"} and link.link_type.value != "sgl":
+                continue
+            if region in {"inter-satellite", "isl"} and link.link_type.value != "isl":
+                continue
+            if any(value is not None for value in [lat_min, lat_max, lon_min, lon_max]):
+                if not (position_in_bounds(link.source_id) or position_in_bounds(link.target_id)):
+                    continue
+            filtered.append(link)
+        scoped = snap.model_copy(deep=True)
+        scoped.links = filtered
+        scoped.kpi = {**scoped.kpi, "analysis_scope_applied": True, "analysis_scope": scope}
+        return scoped
+
+    def _generated_scenario_path(self, name: str) -> Path:
+        generated_dir = settings.data_dir / "generated"
+        generated_dir.mkdir(parents=True, exist_ok=True)
+        return generated_dir / name
+
+    def _base_scenario_data(self) -> dict:
+        if not self.scenario:
+            self.load_scenario(self.mode_paths[DataMode.SIMULATION], mode=DataMode.SIMULATION)
+        data = self.scenario.model_dump(mode="json")
+        data["epoch"] = self.current_time.isoformat() if self.current_time else data.get("epoch")
+        return data
+
+    def _load_generated_scenario(self, filename: str, data: dict) -> dict:
+        path = self._generated_scenario_path(filename)
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        scenario = self.load_scenario(path, mode=DataMode.SIMULATION)
+        return {"status": "ok", "scenario_id": scenario.scenario_id, "name": scenario.name, "scenario_path": str(path), "satellite_count": len(self.satellites), "orbit_source": self.orbit_catalog()["orbit_source"]}
+
+    def generate_constellation(self, payload: dict) -> dict:
+        data = self._base_scenario_data()
+        count = int(payload.get("satellite_count") or payload.get("satellites") or payload.get("count") or 50)
+        planes = max(1, int(payload.get("planes") or payload.get("orbit_plane_count") or round(count ** 0.5)))
+        sats_per_plane = max(1, int(payload.get("sats_per_plane") or math.ceil(count / planes)))
+        data["scenario_id"] = str(payload.get("scenario_id") or f"generated_walker_{planes}x{sats_per_plane}")
+        data["name"] = str(payload.get("name") or f"Generated Walker {planes}x{sats_per_plane}")
+        data["constellation"] = {
+            "type": "walker",
+            "planes": planes,
+            "sats_per_plane": sats_per_plane,
+            "altitude_km": float(payload.get("altitude_km", 550.0)),
+            "inclination_deg": float(payload.get("inclination_deg", 53.0)),
+        }
+        return self._load_generated_scenario("generated_constellation.json", data)
+
+    def load_tle_catalog(self, payload: dict) -> dict:
+        tle_text = str(payload.get("tle_text") or payload.get("text") or "")
+        if not tle_text.strip():
+            raise ValueError("tle_text is required")
+        data = self._base_scenario_data()
+        data["scenario_id"] = str(payload.get("scenario_id") or "loaded_tle_catalog")
+        data["name"] = str(payload.get("name") or "Loaded TLE Catalog")
+        data["constellation"] = {"type": "tle", "tle_text": tle_text, "limit": payload.get("limit")}
+        return self._load_generated_scenario("loaded_tle_catalog.json", data)
+
+    def load_orbital_elements(self, payload: dict) -> dict:
+        records = payload.get("orbital_elements") or payload.get("custom_orbits") or payload.get("records") or []
+        if not isinstance(records, list) or not records:
+            raise ValueError("orbital_elements records are required")
+        data = self._base_scenario_data()
+        data["scenario_id"] = str(payload.get("scenario_id") or "loaded_orbital_elements")
+        data["name"] = str(payload.get("name") or "Loaded Orbital Elements")
+        data["constellation"] = {"type": "orbital_elements", "records": records}
+        return self._load_generated_scenario("loaded_orbital_elements.json", data)
+
+    def tle_catalog(self) -> dict:
+        tle_items = [sat for sat in self.satellites if sat.tle_line1.startswith("1 ") and sat.tle_line2.startswith("2 ")]
+        return {
+            "orbit_source": self.orbit_catalog()["orbit_source"],
+            "count": len(tle_items),
+            "catalog": [{"id": sat.id, "name": sat.name, "orbit_plane": sat.orbit_plane, "line1": sat.tle_line1, "line2": sat.tle_line2} for sat in tle_items[:500]],
+        }
+
+    def orbit_catalog(self) -> dict:
+        constellation = self.scenario.constellation if self.scenario else {}
+        source = constellation.get("type", "unknown")
+        return {
+            "orbit_source": {"type": source, "scenario_path": self.current_scenario_path, "epoch": self.current_time.isoformat() if self.current_time else None},
+            "satellite_count": len(self.satellites),
+            "satellites": [{"id": sat.id, "name": sat.name, "orbit_plane": sat.orbit_plane, "orbit_record": sat.tle_line1 if sat.tle_line1.startswith("ALT=") else "tle"} for sat in self.satellites[:500]],
+            "tle_catalog": {"count": len([sat for sat in self.satellites if sat.tle_line1.startswith("1 ")])},
+            "orbital_elements_catalog": {"count": len([sat for sat in self.satellites if sat.tle_line1.startswith("ALT=")])},
+        }
+
+    def itu_references(self) -> dict:
+        spectrum_refs = {
+            "ITU-R SM.328": {"title": "Spectra and bandwidth of emissions", "url": "https://www.itu.int/rec/R-REC-SM.328/en"},
+            "ITU-R SM.329": {"title": "Unwanted emissions in the spurious domain", "url": "https://www.itu.int/rec/R-REC-SM.329/en"},
+            "ITU-R SM.1138": {"title": "Necessary bandwidth determination", "url": "https://www.itu.int/rec/R-REC-SM.1138/en"},
+            "ITU-R F.758": {"title": "System parameters for sharing and compatibility studies", "url": "https://www.itu.int/rec/R-REC-F.758/en"},
+        }
+        interference_refs = {
+            "ITU-R S.465": {"title": "Earth-station antenna reference radiation pattern", "url": "https://www.itu.int/rec/R-REC-S.465/en"},
+            "ITU-R S.672": {"title": "Satellite antenna radiation pattern", "url": "https://www.itu.int/rec/R-REC-S.672/en"},
+            "ITU-R S.1528": {"title": "Non-GSO satellite antenna radiation patterns", "url": "https://www.itu.int/rec/R-REC-S.1528/en"},
+            "ITU-R P.372": {"title": "Radio noise", "url": "https://www.itu.int/rec/R-REC-P.372/en"},
+        }
+        propagation_refs = {**ITU_REFERENCES, **{f"ITU-R {key}": value for key, value in ITU_REFERENCES.items()}}
+        return {
+            "standards": {**propagation_refs, **spectrum_refs, **interference_refs},
+            "propagation_standards": propagation_refs,
+            "spectrum_standards": spectrum_refs,
+            "interference_standards": interference_refs,
+            "implementation_note": "Engineering-grade approximations for situational analysis; not a regulatory filing engine.",
+        }
+
+    def submit_feedback(self, payload: dict) -> dict:
+        result = submit_feedback(payload)
+        if self.completion:
+            result["completion_note"] = "Feedback stored for weak-supervision and future completion-prior tuning."
+        return result
+
+    def feedback_samples(self, limit: int = 50) -> dict:
+        return list_feedback(limit)
+
+    def _snapshot_for_query(self, payload: dict) -> SituationalSnapshot:
+        if payload.get("time_s") is None:
+            return self.get_snapshot()
+        if not self.current_time:
+            raise RuntimeError("No scenario loaded")
+        from datetime import timedelta
+        base = self.current_time
+        try:
+            self.current_time = base + timedelta(seconds=float(payload.get("time_s") or 0))
+            self._snapshot_cache_key = None
+            return self.get_snapshot()
+        finally:
+            self.current_time = base
+            self._snapshot_cache_key = None
+
+    def query_view(self, payload: dict) -> dict:
+        view = str(payload.get("view") or payload.get("type") or "snapshot").lower()
+        snap = self._snapshot_for_query(payload)
+        if view in {"snapshot", "situation", "current"}:
+            return snap.model_dump(mode="json")
+        if view in {"kpi", "summary"}:
+            return {"timestamp": snap.timestamp.isoformat(), "scenario_id": snap.scenario_id, "kpi": snap.kpi, "full_counts": snap.full_counts, "rendered_counts": snap.rendered_counts}
+        if view in {"links", "link"}:
+            filters = payload.get("filters") or {}
+            links = snap.links
+            if filters.get("visible") is not None:
+                links = [link for link in links if link.visible is bool(filters.get("visible"))]
+            if filters.get("risk_level"):
+                links = [link for link in links if link.risk_level.value == filters.get("risk_level")]
+            return {"timestamp": snap.timestamp.isoformat(), "count": len(links), "links": [link.model_dump(mode="json") for link in links]}
+        if view in {"spectrum", "resources"}:
+            return filter_spectrum_resources(snap.spectrum_resources, **(payload.get("filters") or {}))
+        if view in {"conflicts", "spectrum_conflicts"}:
+            conflicts = sorted(snap.spectrum_resources.get("conflicts", []), key=lambda item: item.get("risk_score", 0), reverse=True)
+            return {"timestamp": snap.timestamp.isoformat(), "count": len(conflicts), "conflicts": conflicts[: int(payload.get("limit", 240))]}
+        if view in {"heatmap", "map"}:
+            return {"timestamp": snap.timestamp.isoformat(), "situation_heatmap": snap.situation_heatmap}
+        if view in {"risk", "assessment"}:
+            if not self.risk:
+                raise RuntimeError("No scenario loaded")
+            return self.risk.assess_dimensions(snap)
+        if view in {"prediction", "forecast"}:
+            horizons = payload.get("horizons_s") or [30, 60, 300]
+            return self.forecast(ForecastRequest(horizons_s=horizons, link_ids=payload.get("link_ids")))
+        if view in {"agent", "agent_status"}:
+            return agent_status()
+        if view in {"itu", "references", "itu_references"}:
+            return self.itu_references()
+        raise ValueError(f"Unsupported query view: {view}")
+    def _enrich_snapshot(self, snap: SituationalSnapshot) -> SituationalSnapshot:
+        if not self.scenario:
+            return snap
+        spectrum_resources = build_spectrum_resource_model(snap, self.scenario)
+        snap.spectrum_resources = spectrum_resources
+        snap.situation_heatmap = build_situation_heatmap(snap, spectrum_resources)
+        visible = [link for link in snap.links if link.visible]
+        severe = [link for link in visible if link.risk_level.value in ("severe", "unavailable")]
+        avg_sinr = sum(link.sinr_db for link in visible) / max(len(visible), 1)
+        snap.full_counts = {"satellites": len(self.satellites), "links": len(snap.links), "visible_links": len(visible)}
+        snap.rendered_counts = {"satellites": min(len(self.satellites), 300), "links": min(len(snap.links), 240)}
+        scope_kpi = snap.kpi if isinstance(snap.kpi, dict) else {}
+        snap.kpi = {
+            **scope_kpi,
+            "satellite_total": len(self.satellites),
+            "link_total": len(snap.links),
+            "visible_links": len(visible),
+            "severe_risk_links": len(severe),
+            "average_sinr_db": round(avg_sinr, 2),
+            "spectrum_conflicts": spectrum_resources.get("summary", {}).get("conflict_count", 0),
+        }
+        return snap
 
     def step(self, delta_sec: int | None = None) -> SituationalSnapshot:
-        if not self.scenario or not self.situational:
+        if not self.scenario or not self.situational or not self.risk:
             raise RuntimeError("No scenario loaded")
-        delta = delta_sec or self.scenario.time_step_sec
         from datetime import timedelta
-
-        self.current_time = self.current_time + timedelta(seconds=delta)
-        snap = self.situational.generate(self.current_time)
+        self.current_time = self.current_time + timedelta(seconds=delta_sec or self.scenario.time_step_sec)
+        snap = self._enrich_snapshot(self._apply_analysis_scope(self.situational.generate(self.current_time)))
         self._history.append(snap)
-        if len(self._history) > 500:
-            self._history = self._history[-500:]
-        alerts = self.risk.evaluate(snap, predictive=False)
-        self._alerts.extend(alerts)
+        self._history = self._history[-500:]
+        self._alerts.extend(self.risk.evaluate(snap, predictive=False))
+        self._snapshot_cache_key = None
         return snap
 
     def sync_realtime(self, refresh_sources: bool = False) -> None:
@@ -234,47 +423,56 @@ class SimulationManager:
         if self.current_mode != DataMode.ONLINE:
             return
         if refresh_sources:
-            scenario_path = self.current_scenario_path or self.mode_paths[self.current_mode]
-            self.load_scenario(scenario_path, mode=self.current_mode)
+            self.load_scenario(self.current_scenario_path or self.mode_paths[self.current_mode], mode=self.current_mode)
         self.current_time = datetime.now(timezone.utc)
 
-    def get_snapshot(
-        self,
-        sparse: bool = False,
-        obs_rate: float = 0.25,
-        realtime: bool = False,
-        refresh_sources: bool = False,
-    ) -> SituationalSnapshot:
+    def get_snapshot(self, sparse: bool = False, obs_rate: float = 0.25, realtime: bool = False, refresh_sources: bool = False) -> SituationalSnapshot:
         if not self.situational or not self.current_time:
             raise RuntimeError("No scenario loaded")
         if realtime:
             self.sync_realtime(refresh_sources=refresh_sources)
-        snap = self.situational.generate(self.current_time)
-        if realtime:
+        cache_key = (self.current_time.isoformat(), sparse, round(obs_rate, 4), realtime, refresh_sources, json.dumps(self.analysis_scope, sort_keys=True))
+        if self._snapshot_cache_key == cache_key and self._snapshot_cache is not None:
+            return self._snapshot_cache.model_copy(deep=True)
+        snap = self._enrich_snapshot(self._apply_analysis_scope(self.situational.generate(self.current_time)))
+        if realtime and self.risk:
             self._alerts = self.risk.evaluate(snap, predictive=False)
         if sparse and snap.spectrum_grid:
-            snap = self.situational.apply_sparse_observation(snap, obs_rate)
+            snap = self._enrich_snapshot(self._apply_analysis_scope(self.situational.apply_sparse_observation(snap, obs_rate)))
+        self._snapshot_cache_key = cache_key
+        self._snapshot_cache = snap.model_copy(deep=True)
         return snap
+
     def complete_situational(self, req: CompletionRequest) -> SituationalSnapshot:
-        if self.real_observations.has_spectrum():
-            snap = self.get_snapshot(sparse=False)
-        else:
-            snap = self.get_snapshot(sparse=True, obs_rate=req.observation_rate)
+        snap = self.get_snapshot(sparse=not self.real_observations.has_spectrum(), obs_rate=req.observation_rate)
         if not snap.spectrum_grid:
             return snap
-        completed = self.completion.complete(snap.spectrum_grid, method=req.method)
-        snap.spectrum_grid = completed
-        return snap
+        snap.spectrum_grid = self.completion.complete(snap.spectrum_grid, method=req.method)
+        return self._enrich_snapshot(snap)
 
     def predict(self, req: PredictionRequest) -> dict:
         if not self.prediction or not self.current_time:
             raise RuntimeError("No scenario loaded")
-        return self.prediction.predict(
-            self.current_time,
-            req.horizon_sec,
-            self._history,
-            req.link_ids,
-        )
+        return self.prediction.predict(self.current_time, req.horizon_sec, self._history, req.link_ids)
+
+    def forecast(self, req: ForecastRequest) -> dict:
+        horizons = [max(30, min(600, int(item))) for item in req.horizons_s]
+        return {"current_time": self.current_time.isoformat() if self.current_time else None, "multi_scale": [self.predict(PredictionRequest(horizon_sec=h, link_ids=req.link_ids)) for h in horizons]}
+
+    def prediction_compare(self) -> dict:
+        if len(self._history) < 2:
+            return {"samples": [], "mae_sinr_db": 0.0, "note": "Need at least two history snapshots."}
+        samples = []
+        for prev, current in zip(self._history[-12:-1], self._history[-11:]):
+            prev_links = {link.link_id: link for link in prev.links if link.visible}
+            for link in current.links:
+                old = prev_links.get(link.link_id)
+                if old and link.visible:
+                    samples.append({"link_id": link.link_id, "from_time": prev.timestamp.isoformat(), "to_time": current.timestamp.isoformat(), "predicted_sinr_db": round(old.sinr_db, 2), "actual_sinr_db": round(link.sinr_db, 2), "abs_error": round(abs(old.sinr_db - link.sinr_db), 2)})
+                if len(samples) >= 80:
+                    break
+        mae = sum(item["abs_error"] for item in samples) / max(len(samples), 1)
+        return {"samples": samples, "mae_sinr_db": round(mae, 2)}
 
     def get_alerts(self, limit: int = 50) -> list[DownstreamAlert]:
         return self._alerts[-limit:]
@@ -289,24 +487,71 @@ class SimulationManager:
     def get_data_sources(self) -> list[DataSourceInfo]:
         return [item.model_copy(deep=True) for item in self.data_sources]
 
+    def history_events(self) -> dict:
+        return {"count": len(self._history), "events": [{"timestamp": snap.timestamp.isoformat(), "scenario_id": snap.scenario_id, "kpi": snap.kpi} for snap in self._history[-100:]]}
+
+    def spectrum_resources(self, **filters) -> dict:
+        return filter_spectrum_resources(self.get_snapshot().spectrum_resources, **filters)
+
+    def spectrum_conflicts(self) -> dict:
+        conflicts = sorted(self.get_snapshot().spectrum_resources.get("conflicts", []), key=lambda item: item.get("risk_score", 0), reverse=True)
+        return {"count": len(conflicts), "conflicts": conflicts[:240]}
+
+    def heatmap(self) -> dict:
+        snap = self.get_snapshot()
+        return {"timestamp": snap.timestamp.isoformat(), "situation_heatmap": snap.situation_heatmap}
+
+    def configure_analysis_scope(self, req: AnalysisScopeRequest) -> dict:
+        self.analysis_scope = req.model_dump(mode="json")
+        self._snapshot_cache_key = None
+        return {"status": "ok", "analysis_scope": self.analysis_scope, "snapshot": self.get_snapshot().model_dump(mode="json")}
+
+    def capabilities(self) -> dict:
+        return {
+            "scale": {"tested_scenarios": [50, 500, 1000, 3000], "rendered_satellite_limit": 300, "rendered_link_limit": 240},
+            "propagation": ["P.525", "P.676", "P.618", "P.838", "BER", "capacity", "availability", "physical_consistency"],
+            "apis": ["/generate_constellation", "/tle/load", "/tle/catalog", "/orbit/load", "/orbit/catalog", "/get_itu_references", "/feedback/submit", "/feedback/list", "/query", "/spectrum/resources", "/spectrum/conflicts", "/heatmap/situation", "/prediction/forecast", "/agent/chat", "/export/batch", "/stream/snapshot"],
+            "agent": agent_status(),
+            "feedback": {"samples": feedback_count(), "interfaces": ["/feedback/submit", "/feedback/list"]},
+            "orbit_inputs": ["walker", "tle", "orbital_elements"],
+        }
+
+    def batch_export(self, start_sec: int = 0, end_sec: int = 3600, step_sec: int = 300) -> dict:
+        if not self.current_time:
+            raise RuntimeError("No scenario loaded")
+        from datetime import timedelta
+        base = self.current_time
+        items = []
+        start = max(0, int(start_sec))
+        end = max(start, int(end_sec))
+        step = max(1, int(step_sec))
+        for offset in range(start, end + 1, step):
+            self.current_time = base + timedelta(seconds=offset)
+            self._snapshot_cache_key = None
+            snap = self.get_snapshot()
+            items.append({"offset_sec": offset, "timestamp": snap.timestamp.isoformat(), "kpi": snap.kpi, "risk": {"severe_risk_links": snap.kpi.get("severe_risk_links", 0), "spectrum_conflicts": snap.kpi.get("spectrum_conflicts", 0)}, "top_conflicts": snap.spectrum_resources.get("conflict_bins", [])[:5]})
+        self.current_time = base
+        self._snapshot_cache_key = None
+        return {"mode": "offline-batch", "start_sec": start, "end_sec": end, "step_sec": step, "items": items}
+
+    def agent_chat(self, req: AgentChatRequest) -> dict:
+        snap = self.get_snapshot() if req.include_context and self.scenario else None
+        return chat_with_agent(req.question, snapshot=snap, history=req.history)
+
     def export_downstream_payload(self) -> dict:
         snap = self.get_snapshot()
         high_risk = [link for link in snap.links if link.risk_level.value in ("severe", "unavailable")]
         return {
             "timestamp": snap.timestamp.isoformat(),
-            "link_assessments": [
-                {
-                    "link_id": link.link_id,
-                    "risk_level": link.risk_level.value,
-                    "sinr_db": link.sinr_db,
-                    "recommended_freq_hz": None,
-                    "prediction_confidence": link.confidence,
-                }
-                for link in high_risk[:20]
-            ],
+            "link_assessments": [{"link_id": link.link_id, "risk_level": link.risk_level.value, "sinr_db": link.sinr_db, "recommended_freq_hz": link.center_freq_hz + 200e6 if link.center_freq_hz else None, "prediction_confidence": link.confidence} for link in high_risk[:20]],
             "alerts": [alert.model_dump(mode="json") for alert in self.get_alerts(10)],
             "data_sources": [item.model_dump(mode="json") for item in self.get_data_sources()],
+            "spectrum_summary": snap.spectrum_resources.get("summary", {}),
         }
 
 
 sim_manager = SimulationManager()
+
+
+
+

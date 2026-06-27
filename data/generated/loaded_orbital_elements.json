@@ -1,0 +1,130 @@
+{
+  "scenario_id": "loaded_orbital_elements",
+  "name": "Loaded Orbital Elements",
+  "epoch": "2026-06-15T12:00:00+00:00",
+  "time_step_sec": 5,
+  "simulation_duration_sec": 5400,
+  "constellation": {
+    "type": "orbital_elements",
+    "records": [
+      {
+        "id": "orb_a",
+        "altitude_km": 600,
+        "inclination_deg": 55,
+        "raan_deg": 10,
+        "mean_anomaly_deg": 20
+      }
+    ]
+  },
+  "ground_stations": [
+    {
+      "id": "gs_beijing",
+      "name": "北京站",
+      "latitude": 39.9042,
+      "longitude": 116.4074,
+      "altitude_m": 50.0,
+      "antenna_gain_dbi": 35.0,
+      "visible_elevation_deg": 10.0
+    },
+    {
+      "id": "gs_shanghai",
+      "name": "上海站",
+      "latitude": 31.2304,
+      "longitude": 121.4737,
+      "altitude_m": 10.0,
+      "antenna_gain_dbi": 33.0,
+      "visible_elevation_deg": 10.0
+    },
+    {
+      "id": "gs_xian",
+      "name": "西安站",
+      "latitude": 34.3416,
+      "longitude": 108.9398,
+      "altitude_m": 400.0,
+      "antenna_gain_dbi": 34.0,
+      "visible_elevation_deg": 10.0
+    }
+  ],
+  "default_links": {
+    "isl_center_freq_hz": 26000000000.0,
+    "isl_bandwidth_hz": 500000000.0,
+    "isl_tx_power_dbm": 20.0,
+    "sgl_center_freq_hz": 14000000000.0,
+    "sgl_bandwidth_hz": 200000000.0,
+    "sgl_tx_power_dbm": 30.0
+  },
+  "jammers": [
+    {
+      "id": "jam_ground_fixed",
+      "name": "地面固定同频干扰",
+      "source_type": "ground_fixed",
+      "jamming_style": "co_channel",
+      "latitude": 39.5,
+      "longitude": 116.0,
+      "altitude_m": 0.0,
+      "tx_power_dbm": 45.0,
+      "center_freq_hz": 14000000000.0,
+      "bandwidth_hz": 50000000.0,
+      "antenna_gain_dbi": 12.0,
+      "trajectory": []
+    },
+    {
+      "id": "jam_sweep",
+      "name": "扫频干扰",
+      "source_type": "ground_mobile",
+      "jamming_style": "sweep",
+      "latitude": 31.0,
+      "longitude": 121.0,
+      "altitude_m": 0.0,
+      "tx_power_dbm": 40.0,
+      "center_freq_hz": 13500000000.0,
+      "bandwidth_hz": 500000000.0,
+      "antenna_gain_dbi": 10.0,
+      "trajectory": []
+    },
+    {
+      "id": "jam_deceptive",
+      "name": "欺骗干扰",
+      "source_type": "airborne",
+      "jamming_style": "deceptive",
+      "latitude": 35.0,
+      "longitude": 110.0,
+      "altitude_m": 10000.0,
+      "tx_power_dbm": 35.0,
+      "center_freq_hz": 14000000000.0,
+      "bandwidth_hz": 20000000.0,
+      "antenna_gain_dbi": 8.0,
+      "trajectory": []
+    },
+    {
+      "id": "jam_barrage",
+      "name": "宽带压制干扰",
+      "source_type": "shipborne",
+      "jamming_style": "barrage",
+      "latitude": 30.5,
+      "longitude": 122.0,
+      "altitude_m": 0.0,
+      "tx_power_dbm": 50.0,
+      "center_freq_hz": 26000000000.0,
+      "bandwidth_hz": 1000000000.0,
+      "antenna_gain_dbi": 15.0,
+      "trajectory": []
+    },
+    {
+      "id": "jam_natural",
+      "name": "自然空间干扰",
+      "source_type": "natural",
+      "jamming_style": "noise",
+      "latitude": 0.0,
+      "longitude": 0.0,
+      "altitude_m": 400000.0,
+      "tx_power_dbm": 20.0,
+      "center_freq_hz": 14000000000.0,
+      "bandwidth_hz": 100000000.0,
+      "antenna_gain_dbi": 0.0,
+      "trajectory": []
+    }
+  ],
+  "sparse_observation_rate": 0.25,
+  "external_sources": {}
+}
