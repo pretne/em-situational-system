@@ -11,7 +11,7 @@ from app.config import settings
 def load_rules() -> dict:
     path = settings.data_dir / "knowledge" / "rules_v0.json"
     if path.exists():
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:
             return json.load(f)
     return {"standards": [], "physics": [], "experience": []}
 
@@ -31,3 +31,4 @@ def explain_link_degradation(sinr_db: float, jammer_ids: list[str]) -> dict:
         "rules_applied": applied,
         "standards": [s["rule"] for s in rules.get("standards", [])[:2]],
     }
+

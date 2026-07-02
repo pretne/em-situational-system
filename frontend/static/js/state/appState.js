@@ -6,6 +6,7 @@ export function createInitialState() {
     currentExperiment: null,
     currentCase: null,
     currentReplay: null,
+    liveTrend: [],
     viewer: null,
     satellitePositions: new Map(),
     currentSnapshot: null,

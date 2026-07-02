@@ -1,36 +1,90 @@
 {
-  "version": "0.1",
+  "version": "0.2",
   "standards": [
     {
-      "id": "itu_fm_broadcast",
-      "source": "ITU-R SM.2093",
-      "rule": "87-108 MHz 为调频广播频段",
-      "freq_min_hz": 87000000,
-      "freq_max_hz": 108000000
+      "id": "itu_p525_fspl",
+      "source": "ITU-R P.525",
+      "rule": "自由空间路径损耗是链路预算底座，随距离和频率单调增加。",
+      "formula": "FSPL(dB)=20log10(d_m)+20log10(f_hz)-147.55"
+    },
+    {
+      "id": "itu_p676_gas_absorption",
+      "source": "ITU-R P.676",
+      "rule": "气体吸收用于地空和星间链路的大气附加损耗估计。"
+    },
+    {
+      "id": "itu_p618_earth_space",
+      "source": "ITU-R P.618",
+      "rule": "地空链路应考虑雨衰、闪烁和低仰角传播裕量。"
     },
     {
       "id": "leo_sgl_band",
       "source": "project_default",
-      "rule": "低轨星地链路默认使用 Ku/Ka 频段",
+      "rule": "低轨星地链路默认使用 Ku/Ka 频段。",
       "freq_min_hz": 12000000000,
       "freq_max_hz": 30000000000
     }
   ],
   "physics": [
     {
-      "id": "fspl_monotonic",
-      "rule": "路径损耗随距离单调递增",
-      "formula": "FSPL = 20*log10(d) + 20*log10(f) - 147.55"
+      "id": "sinr_thresholds",
+      "rule": "SINR<0dB 判为 unavailable；0-5dB 判为 severe；5-10dB 判为 moderate；10-15dB 判为 mild；>=15dB 判为 normal。"
     },
     {
-      "id": "sinr_thresholds",
-      "rule": "SINR<0dB 链路不可用; SINR<5dB 重度; SINR<10dB 中度; SINR<15dB 轻度"
+      "id": "deterministic_numeric_boundary",
+      "rule": "SINR、SNR、INR、BER、容量、传播损耗和风险等级由物理/规则/预测引擎计算，大模型不得直接替代数值计算。"
+    },
+    {
+      "id": "physical_consistency_first",
+      "rule": "当补全或预测结果违反物理一致性约束时，应回退到物理约束更强的算法或标记低置信度。"
+    }
+  ],
+  "spectrum": [
+    {
+      "id": "co_channel_conflict",
+      "rule": "中心频率和带宽高度重叠时判为同频冲突，应优先检查 SINR、INR 和活动干扰源。"
+    },
+    {
+      "id": "adjacent_channel_conflict",
+      "rule": "相邻频段可能通过邻道泄漏抬升干扰功率，频率偏移建议必须重新评估冲突排序。"
+    },
+    {
+      "id": "candidate_frequency_shift",
+      "rule": "频率偏移只能作为候选处置建议，实际改频应由频谱管理或链路重构模块确认。"
+    }
+  ],
+  "propagation": [
+    {
+      "id": "link_budget_traceability",
+      "rule": "链路解释应引用 rx_power_dbm、noise_power_dbm、interference_power_dbm、SINR/INR、BER、capacity_mbps 和 availability。"
+    },
+    {
+      "id": "dominant_jammer_traceability",
+      "rule": "风险溯源应列出主导干扰源 ID、模式、接收干扰功率和受影响链路。"
+    }
+  ],
+  "decision_support": [
+    {
+      "id": "llm_advice_guardrail",
+      "rule": "大模型只提供解释和候选建议，不直接执行改频、链路切换、场景修改或下游控制。"
+    },
+    {
+      "id": "downstream_payload_authority",
+      "rule": "下游接口以 RiskEngine 和 DownstreamAlert 的结构化 payload 为准，大模型回答只作为人工理解辅助。"
+    },
+    {
+      "id": "weak_supervision_feedback",
+      "rule": "专家反馈应保存为弱监督样本，用于后续阈值校准、解释质量评估和补全先验优化。"
     }
   ],
   "experience": [
     {
       "id": "handover_window",
-      "rule": "低轨卫星可视窗口约 10-15 分钟，建议提前 30 秒至 10 分钟预测"
+      "rule": "低轨卫星可见窗口通常较短，建议关注 30 秒至 10 分钟的多窗口预测。"
+    },
+    {
+      "id": "report_summary_policy",
+      "rule": "实验与报告摘要应保留原始指标表，大模型只生成异常点、趋势和结论性文字。"
     }
   ]
 }

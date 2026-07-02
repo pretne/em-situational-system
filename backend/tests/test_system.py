@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.models.schemas import CompletionRequest, DataMode, ExperimentConfig
+from app.models.schemas import CompletionRequest, DataMode, ExperimentConfig, ForecastRequest
 from app.services.data_source import DataSourceService
 from app.services.experiments import ExperimentService
 from app.services.scenario_manager import SimulationManager
@@ -388,6 +388,74 @@ def test_agent_online_openai_compatible_fallback_path(manager, monkeypatch):
     assert answer["evidence"]
 
 
+
+def test_agent_tool_orchestration_and_rag_offline(manager, monkeypatch):
+    from app.models.schemas import AgentChatRequest
+
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    for _ in range(2):
+        manager.step()
+
+    answer = manager.agent_chat(AgentChatRequest(question="请解释未来30/60秒预测趋势、频谱冲突和下游告警建议"))
+
+    assert answer["mode"] == "offline"
+    assert "模型计算事实" in answer["answer"]
+    assert "规则/知识推断" in answer["answer"]
+    assert "大模型建议" in answer["answer"]
+    evidence_types = {item.get("type") for item in answer["evidence"]}
+    assert "link_fact" in evidence_types
+    assert "forecast" in evidence_types
+    assert "spectrum_conflicts" in evidence_types
+    assert "downstream_payload" in evidence_types
+    assert answer["knowledge"]
+    assert answer["guardrails"]["llm_role"] == "explanation_and_decision_support_only"
+    assert "test-key" not in json.dumps(answer, ensure_ascii=False)
+
+
+def test_agent_online_prompt_receives_tool_context(manager, monkeypatch):
+    from app.models.schemas import AgentChatRequest
+
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": "在线解释：已按事实、规则和建议分层说明。"}}]}
+
+    class FakeClient:
+        def __init__(self, timeout):
+            self.timeout = timeout
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def post(self, url, json, headers):
+            captured["url"] = url
+            captured["payload"] = json
+            captured["headers"] = headers
+            return FakeResponse()
+
+    monkeypatch.setenv("LLM_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_BASE_URL", "https://example.invalid/v1")
+    monkeypatch.setenv("LLM_MODEL", "unit-test-model")
+    monkeypatch.setattr("app.services.agent.httpx.Client", FakeClient)
+
+    answer = manager.agent_chat(AgentChatRequest(question="生成预测、频谱冲突和报告摘要"))
+
+    assert answer["mode"] == "online"
+    assert answer["guardrails"]["deterministic_sources"]
+    context_messages = "\n".join(item["content"] for item in captured["payload"]["messages"] if item["role"] == "system")
+    assert "工具上下文" in context_messages
+    assert "知识规则" in context_messages
+    assert "LLM_API_KEY" not in context_messages
+    assert captured["headers"]["Authorization"] == "Bearer test-key"
 def test_query_view_additional_aggregations(manager):
     kpi = manager.query_view({"view": "kpi"})
     assert "kpi" in kpi
@@ -472,6 +540,50 @@ def test_inter_compat_http_routes(manager):
 
 
 
+
+def test_inter_function_depth_alignment_outputs(manager):
+    snap = manager.get_snapshot()
+    visible = [link for link in snap.links if link.visible]
+    assert visible
+    link = visible[0]
+    assert "references" in link.propagation_loss
+    assert {"snr_db", "sinr_db", "inr_db", "ber", "capacity_mbps", "availability_percent"}.issubset(link.performance_metrics)
+    assert "passed" in link.physical_consistency
+
+    assert snap.jammers
+    jammer = snap.jammers[0]
+    assert "standardized_parameters" in jammer
+    assert "working_frequency_hz" in jammer["standardized_parameters"]
+
+    resources = snap.spectrum_resources
+    assert "composite_interference" in resources
+    assert "risk_explanations" in resources
+    assert "conflict_types" in resources["summary"]
+    if resources["conflicts"]:
+        assert "conflict_type" in resources["conflicts"][0]
+
+    filtered = manager.spectrum_resources(link_type="isl", risk_min=0)
+    assert "filtered_allocation_count" in filtered["summary"]
+    assert "filtered_conflict_count" in filtered["summary"]
+
+    heatmap = snap.situation_heatmap
+    assert heatmap["summary"]["rem_method"] == "physics_constrained_radio_environment_map"
+    if heatmap["cells"]:
+        assert "dominant_frequency_hz" in heatmap["cells"][0]
+        assert "uncertainty" in heatmap["cells"][0]
+
+    forecast = manager.forecast(ForecastRequest(horizons_s=[30, 60]))
+    assert "future_high_risk_links" in forecast
+    assert "high_risk_frequency_bands_hz" in forecast
+    assert "high_risk_spatial_regions" in forecast
+    assert "prediction_confidence" in forecast
+
+    report = manager.report_export()
+    assert "affected_links" in report
+    assert "risk_statistics" in report
+    assert "spectrum_conflict_summary" in report
+    assert "jammer_impact_ranking" in report
+
 def test_frontend_static_contracts_and_alignment_doc():
     import re
 
@@ -507,3 +619,5 @@ def test_frontend_static_contracts_and_alignment_doc():
     alignment = (root / "docs" / "EM_INTER_ALIGNMENT.md").read_text(encoding="utf-8")
     for phrase in ["inter-compatible", "实时 24 小时时间轴", "频谱四视图", "原有前端 UI 风格", "不新增模块抽屉"]:
         assert phrase in alignment
+
+

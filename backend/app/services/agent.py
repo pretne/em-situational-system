@@ -1,13 +1,15 @@
-﻿"""Offline-first AI agent for situation explanation."""
+"""Offline-first AI agent for evidence-based situation explanation."""
 
 from __future__ import annotations
 
+import json
 import os
 from typing import Any
 
 import httpx
 
 from app.models.schemas import SituationalSnapshot
+from app.services.knowledge import load_rules
 
 
 AGENT_REFERENCES = {
@@ -21,8 +23,9 @@ AGENT_REFERENCES = {
 }
 
 SYSTEM_PROMPT = """你是电磁干扰态势数字孪生系统的工程解释 Agent。
-请用中文回答，必须结合当前快照中的具体数值。重点解释：风险原因、相关干扰源、传播/频谱指标、预测趋势和建议动作。
-不要编造不存在的链路或干扰源；如果上下文不足，请明确说明。"""
+请用中文回答，必须结合当前快照、工具上下文和知识规则中的具体数值。
+回答必须区分：1) 模型计算事实；2) 规则/知识推断；3) 大模型建议。
+不要编造不存在的链路、频段、干扰源或预测窗口；如果上下文不足，请明确说明。"""
 
 
 def _agent_config() -> dict[str, Any]:
@@ -46,10 +49,10 @@ def agent_status() -> dict[str, Any]:
         "model": config["model"] if online else "local-rules",
         "has_api_key": has_key,
         "capabilities": [
-            "ITU-R explanation",
-            "risk reasoning",
-            "frequency recommendation",
-            "current snapshot summary",
+            "evidence-driven risk explanation",
+            "tool-orchestrated forecast/conflict/report summaries",
+            "RAG over local rules",
+            "decision-support recommendations without direct control actions",
             "OpenAI-compatible online chat when configured",
         ],
         "env_keys": ["LLM_PROVIDER", "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_TIMEOUT_S"],
@@ -57,13 +60,51 @@ def agent_status() -> dict[str, Any]:
     }
 
 
+def _question_intents(question: str) -> set[str]:
+    text = (question or "").lower()
+    intents: set[str] = {"snapshot"}
+    if any(token in text for token in ["预测", "趋势", "forecast", "future", "未来", "30", "60", "300", "600"]):
+        intents.add("forecast")
+    if any(token in text for token in ["频", "冲突", "spectrum", "conflict", "资源"]):
+        intents.add("spectrum")
+    if any(token in text for token in ["报告", "总结", "实验", "report", "summary", "导出"]):
+        intents.add("report")
+    if any(token in text for token in ["下游", "告警", "payload", "alert", "处置", "建议"]):
+        intents.add("downstream")
+    if any(token in text for token in ["规则", "itu", "传播", "雨衰", "模型", "标准", "知识"]):
+        intents.add("knowledge")
+    if any(token in text for token in ["风险", "risk", "降级", "为什么", "原因"]):
+        intents.add("risk")
+    return intents
+
+
+def _risk_rule(sinr_db: float) -> str:
+    if sinr_db < 0:
+        return "SINR<0dB: unavailable"
+    if sinr_db < 5:
+        return "0<=SINR<5dB: severe"
+    if sinr_db < 10:
+        return "5<=SINR<10dB: moderate"
+    if sinr_db < 15:
+        return "10<=SINR<15dB: mild"
+    return "SINR>=15dB: normal"
+
+
 def _snapshot_evidence(snapshot: SituationalSnapshot | None) -> tuple[list[dict[str, Any]], list[str]]:
     if not snapshot:
         return [], []
     visible = [link for link in snapshot.links if link.visible]
     worst = sorted(visible, key=lambda link: (link.sinr_db, -len(link.active_jammers)))[:5]
-    evidence = [
-        {
+    risk_explanations = {
+        item.get("link_id"): item
+        for item in (snapshot.spectrum_resources or {}).get("risk_explanations", [])
+        if item.get("link_id")
+    }
+    evidence = []
+    for link in worst:
+        explanation = risk_explanations.get(link.link_id, {})
+        evidence.append({
+            "type": "link_fact",
             "link_id": link.link_id,
             "link_type": link.link_type.value,
             "source_id": link.source_id,
@@ -72,30 +113,105 @@ def _snapshot_evidence(snapshot: SituationalSnapshot | None) -> tuple[list[dict[
             "sinr_db": round(link.sinr_db, 2),
             "snr_db": round(link.snr_db, 2),
             "inr_db": round(link.inr_db, 2),
+            "risk_rule": _risk_rule(link.sinr_db),
             "ber": link.ber,
             "capacity_mbps": round(link.capacity_mbps, 3),
             "availability_percent": link.availability.get("percent"),
+            "availability_state": link.availability.get("state"),
+            "center_freq_hz": link.center_freq_hz,
             "center_freq_ghz": round(link.center_freq_hz / 1e9, 4) if link.center_freq_hz else None,
             "interference_power_dbm": round(link.interference_power_dbm, 2),
-            "active_jammers": [item.get("id") for item in link.active_jammers],
-        }
-        for link in worst
-    ]
+            "active_jammers": [item.get("id") for item in link.active_jammers if item.get("id")],
+            "reason_tags": explanation.get("reasons", []),
+            "conflict_count": len(explanation.get("conflicts", [])),
+        })
     recommendations = []
     if worst:
         first = worst[0]
-        recommendations.append(f"优先检查链路 {first.link_id}，当前 SINR={first.sinr_db:.1f} dB，风险等级为 {first.risk_level.value}。")
+        recommendations.append(f"候选处置：优先检查链路 {first.link_id}，当前 SINR={first.sinr_db:.1f} dB，风险等级为 {first.risk_level.value}。")
         if first.center_freq_hz:
-            recommendations.append(f"可尝试将中心频率从 {first.center_freq_hz/1e9:.2f} GHz 偏移 200 MHz，并重新评估频谱冲突。")
+            recommendations.append(f"候选处置：以 {first.center_freq_hz/1e9:.2f} GHz 为基准评估约 200 MHz 频偏，不直接自动改频。")
         if first.active_jammers:
-            recommendations.append(f"主导干扰源候选：{', '.join(item.get('id', '') for item in first.active_jammers[:3])}。")
+            recommendations.append(f"候选处置：核查主导干扰源 {', '.join(item.get('id', '') for item in first.active_jammers[:3])} 的时频覆盖。")
     conflicts = (snapshot.spectrum_resources or {}).get("conflict_bins", [])[:3]
     for item in conflicts:
-        recommendations.append(f"关注频段 {item.get('freq_range_ghz') or item.get('freq_range_hz')}，冲突风险 {item.get('risk_score')}。")
-    return evidence, recommendations[:6]
+        recommendations.append(f"候选处置：关注频段 {item.get('freq_range_ghz') or item.get('freq_range_hz')}，冲突风险 {item.get('risk_score')}。")
+    return evidence, recommendations[:8]
 
 
-def _compact_context(snapshot: SituationalSnapshot | None, evidence: list[dict[str, Any]]) -> str:
+def _knowledge_records(question: str, limit: int = 6) -> list[dict[str, Any]]:
+    intents = _question_intents(question)
+    rules = load_rules()
+    records: list[dict[str, Any]] = []
+    for category in ["standards", "physics", "spectrum", "propagation", "decision_support", "experience"]:
+        for item in rules.get(category, []):
+            text = json.dumps(item, ensure_ascii=False).lower()
+            score = 0
+            if "knowledge" in intents or "risk" in intents:
+                score += 1
+            if "spectrum" in intents and any(token in text for token in ["freq", "频", "spectrum", "冲突", "band"]):
+                score += 3
+            if "forecast" in intents and any(token in text for token in ["预测", "forecast", "窗口", "horizon"]):
+                score += 3
+            if any(token in text for token in ["sinr", "itu", "p.525", "p.618", "p.676", "p.838"]):
+                score += 2
+            if score > 0:
+                records.append({"category": category, "score": score, **item})
+    records.sort(key=lambda item: item.get("score", 0), reverse=True)
+    return [{k: v for k, v in item.items() if k != "score"} for item in records[:limit]]
+
+
+def _tool_evidence(tool_context: dict[str, Any] | None, intents: set[str]) -> list[dict[str, Any]]:
+    if not tool_context:
+        return []
+    evidence: list[dict[str, Any]] = []
+    if "risk" in intents and tool_context.get("risk_assessment"):
+        evidence.append({"type": "risk_assessment", "value": tool_context["risk_assessment"]})
+    if "forecast" in intents and tool_context.get("forecast"):
+        forecast = tool_context["forecast"]
+        evidence.append({
+            "type": "forecast",
+            "method": forecast.get("method"),
+            "prediction_confidence": forecast.get("prediction_confidence"),
+            "future_high_risk_links": forecast.get("future_high_risk_links", [])[:5],
+            "risk_evolution": forecast.get("link_risk_evolution", [])[:4],
+            "windows_s": [item.get("horizon_sec") for item in forecast.get("multi_scale", [])],
+        })
+    if "spectrum" in intents and tool_context.get("spectrum_conflicts"):
+        conflicts = tool_context["spectrum_conflicts"]
+        evidence.append({"type": "spectrum_conflicts", "count": conflicts.get("count", 0), "top_conflicts": conflicts.get("conflicts", [])[:5]})
+    if "report" in intents and tool_context.get("report"):
+        report = tool_context["report"]
+        evidence.append({
+            "type": "report_summary",
+            "scenario_id": report.get("scenario_id"),
+            "summary": report.get("summary", {}),
+            "affected_links": report.get("affected_links", [])[:5],
+            "spectrum_conflict_summary": report.get("spectrum_conflict_summary", {}),
+            "feedback_samples": report.get("feedback_summary", {}).get("count", 0),
+        })
+    if "downstream" in intents and tool_context.get("downstream_payload"):
+        payload = tool_context["downstream_payload"]
+        evidence.append({
+            "type": "downstream_payload",
+            "link_assessments": payload.get("link_assessments", [])[:5],
+            "alerts": payload.get("alerts", [])[:5],
+            "spectrum_summary": payload.get("spectrum_summary", {}),
+        })
+    return evidence
+
+
+def _compact_json(data: Any, limit: int = 5000) -> str:
+    text = json.dumps(data, ensure_ascii=False, default=str)
+    return text if len(text) <= limit else text[:limit] + "...[truncated]"
+
+
+def _compact_context(
+    snapshot: SituationalSnapshot | None,
+    evidence: list[dict[str, Any]],
+    tool_evidence: list[dict[str, Any]],
+    knowledge: list[dict[str, Any]],
+) -> str:
     if not snapshot:
         return "当前没有态势快照。"
     summary = (snapshot.spectrum_resources or {}).get("summary", {})
@@ -113,43 +229,89 @@ def _compact_context(snapshot: SituationalSnapshot | None, evidence: list[dict[s
         lines.append(
             "证据链路: "
             f"{item['link_id']} risk={item['risk_level']} SINR={item['sinr_db']}dB "
-            f"BER={item['ber']} capacity={item['capacity_mbps']}Mbps "
-            f"jammers={item['active_jammers']}"
+            f"INR={item['inr_db']}dB BER={item['ber']} capacity={item['capacity_mbps']}Mbps "
+            f"rule={item['risk_rule']} jammers={item['active_jammers']} reasons={item['reason_tags']}"
         )
+    if tool_evidence:
+        lines.append("工具上下文: " + _compact_json(tool_evidence, limit=3500))
+    if knowledge:
+        lines.append("知识规则: " + _compact_json(knowledge, limit=2500))
     return "\n".join(lines)
 
 
-def _offline_answer(question: str, snapshot: SituationalSnapshot | None, evidence: list[dict[str, Any]], recommendations: list[str]) -> str:
+def _format_offline_answer(
+    question: str,
+    snapshot: SituationalSnapshot | None,
+    evidence: list[dict[str, Any]],
+    tool_evidence: list[dict[str, Any]],
+    knowledge: list[dict[str, Any]],
+) -> str:
     q = (question or "").lower()
-    if "itu" in q or "传播" in question or "雨衰" in question or "模型" in question:
-        return (
-            "系统采用 ITU-R P.525 自由空间损耗作为链路预算底座，并叠加 P.676 气体吸收、"
-            "P.618 地空传播/闪烁框架和 P.838 雨衰工程近似。每条链路会输出 propagation_loss、"
-            "link_budget、performance_metrics 和 physical_consistency，用于追溯损耗、功率、BER、容量和可用度。"
-        )
-    if "频" in question or "冲突" in question or "资源" in question:
-        count = (snapshot.spectrum_resources or {}).get("summary", {}).get("conflict_count", 0) if snapshot else 0
-        high = (snapshot.spectrum_resources or {}).get("summary", {}).get("high_risk_conflict_count", 0) if snapshot else 0
-        return f"当前频谱资源模型按链路、频段、区域和干扰源生成冲突关系，检测到 {count} 个冲突项，其中高风险 {high} 个。建议优先查看 /api/v1/spectrum/conflicts 的排序结果。"
-    if "预测" in question:
-        return "预测接口会融合轨道外推和历史趋势，输出多窗口 forecast、未来高风险链路和置信度；可用 /api/v1/prediction/forecast 评估 30s、60s、300s、600s 窗口。"
+    facts: list[str] = []
+    inference: list[str] = []
+    advice: list[str] = []
     if evidence:
         top = evidence[0]
-        jammer_text = ", ".join([j for j in top.get("active_jammers", []) if j]) or "未识别到显著活动干扰源"
-        return (
-            f"当前最高风险链路是 {top['link_id']}，SINR={top['sinr_db']} dB，INR={top['inr_db']} dB，"
-            f"干扰功率约 {top['interference_power_dbm']} dBm，风险等级为 {top['risk_level']}。"
-            f"主要依据是 SINR、BER={top['ber']}、容量={top['capacity_mbps']} Mbps 和活动干扰源 {jammer_text}。"
+        jammer_text = ", ".join(top.get("active_jammers") or []) or "未识别到显著活动干扰源"
+        facts.append(
+            f"最高风险链路 {top['link_id']} 的 SINR={top['sinr_db']} dB、INR={top['inr_db']} dB、"
+            f"BER={top['ber']}、容量={top['capacity_mbps']} Mbps，风险等级为 {top['risk_level']}。"
         )
-    return "当前没有足够态势上下文。可先调用 /api/v1/situational/current，或在 /api/v1/agent/chat 中设置 include_context=true。"
+        inference.append(f"按阈值规则 {top['risk_rule']} 判断，并结合活动干扰源 {jammer_text}、原因标签 {top.get('reason_tags') or []}。")
+        advice.append(f"先复核 {top['link_id']} 的链路预算、干扰源覆盖和 {top.get('center_freq_ghz')} GHz 附近频谱占用。")
+    elif snapshot:
+        facts.append(f"当前场景 {snapshot.scenario_id} 有 {snapshot.kpi.get('visible_links', 0)} 条可见链路。")
+    else:
+        facts.append("当前没有可用态势快照。")
+
+    for item in tool_evidence:
+        if item["type"] == "forecast":
+            windows = ", ".join(str(i) for i in item.get("windows_s", []) if i)
+            high = item.get("future_high_risk_links", [])
+            facts.append(f"预测工具已评估窗口 {windows} 秒，置信度统计为 {item.get('prediction_confidence')}。")
+            if high:
+                inference.append(f"未来高风险候选首位为 {high[0].get('link_id')}，预测 SINR={high[0].get('predicted_sinr_db')} dB。")
+        if item["type"] == "spectrum_conflicts":
+            facts.append(f"频谱冲突工具检测到 {item.get('count', 0)} 个冲突项。")
+            top_conflicts = item.get("top_conflicts") or []
+            if top_conflicts:
+                inference.append(f"最高冲突风险约为 {top_conflicts[0].get('risk_score')}，类型 {top_conflicts[0].get('conflict_type') or top_conflicts[0].get('kind')}。")
+        if item["type"] == "report_summary":
+            facts.append(f"报告摘要覆盖 {len(item.get('affected_links', []))} 条重点受影响链路，反馈样本数 {item.get('feedback_samples', 0)}。")
+        if item["type"] == "downstream_payload":
+            facts.append(f"下游 payload 当前包含 {len(item.get('link_assessments', []))} 条链路评估和 {len(item.get('alerts', []))} 条告警样例。")
+            advice.append("将下游动作保持为人工确认或外部控制模块消费，本 Agent 只给候选建议。")
+
+    if "itu" in q or "传播" in question or "雨衰" in question or "模型" in question:
+        inference.append("传播解释应优先参考 ITU-R P.525/P.676/P.618/P.838 和系统物理一致性校验，不由大模型直接重算链路预算。")
+    if "预测" in question or "趋势" in question:
+        advice.append("用多窗口预测看趋势方向，实际告警仍以 PredictionEngine 和 RiskEngine 的结构化结果为准。")
+    if "频" in question or "冲突" in question:
+        advice.append("优先查看冲突排序和相邻频段可用性，再把频率偏移作为候选处置方案。")
+    if knowledge:
+        inference.append("已检索本地知识规则：" + ", ".join(str(item.get("id") or item.get("source")) for item in knowledge[:4]))
+
+    return "\n".join([
+        "模型计算事实：" + ("；".join(facts) if facts else "暂无。"),
+        "规则/知识推断：" + ("；".join(inference) if inference else "暂无足够规则证据。"),
+        "大模型建议：" + ("；".join(advice) if advice else "建议先获取当前态势快照并复核关键链路。"),
+    ])
 
 
-def _online_answer(question: str, snapshot: SituationalSnapshot | None, history: list[dict[str, Any]], evidence: list[dict[str, Any]], recommendations: list[str]) -> dict[str, Any]:
+def _online_answer(
+    question: str,
+    snapshot: SituationalSnapshot | None,
+    history: list[dict[str, Any]],
+    evidence: list[dict[str, Any]],
+    recommendations: list[str],
+    tool_evidence: list[dict[str, Any]],
+    knowledge: list[dict[str, Any]],
+) -> dict[str, Any]:
     config = _agent_config()
-    context = _compact_context(snapshot, evidence)
+    context = _compact_context(snapshot, evidence, tool_evidence, knowledge)
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "system", "content": f"当前态势上下文：\n{context}"},
+        {"role": "system", "content": f"当前态势、工具和知识上下文：\n{context}"},
     ]
     for item in (history or [])[-8:]:
         role = item.get("role")
@@ -157,7 +319,7 @@ def _online_answer(question: str, snapshot: SituationalSnapshot | None, history:
         if role in {"user", "assistant"} and content:
             messages.append({"role": role, "content": content})
     messages.append({"role": "user", "content": question})
-    payload = {"model": config["model"], "messages": messages, "temperature": 0.2, "max_tokens": 900}
+    payload = {"model": config["model"], "messages": messages, "temperature": 0.2, "max_tokens": 1100}
     headers = {"Authorization": f"Bearer {config['api_key']}", "Content-Type": "application/json"}
     with httpx.Client(timeout=config["timeout_s"]) as client:
         response = client.post(f"{config['base_url']}/chat/completions", json=payload, headers=headers)
@@ -171,42 +333,57 @@ def _online_answer(question: str, snapshot: SituationalSnapshot | None, history:
         "provider": config["provider"],
         "model": config["model"],
         "answer": answer,
-        "evidence": evidence,
+        "evidence": evidence + tool_evidence,
         "recommendations": recommendations,
+        "knowledge": knowledge,
         "history_used": len(history or []),
         "context_summary": context,
+        "guardrails": {
+            "llm_role": "explanation_and_decision_support_only",
+            "deterministic_sources": ["PropagationEngine", "PredictionEngine", "RiskEngine", "SpectrumResource"],
+        },
     }
 
 
-def chat_with_agent(question: str, snapshot: SituationalSnapshot | None = None, history: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def chat_with_agent(
+    question: str,
+    snapshot: SituationalSnapshot | None = None,
+    history: list[dict[str, Any]] | None = None,
+    tool_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     status = agent_status()
+    question = (question or "").strip() or "请解释当前电磁态势风险。"
+    intents = _question_intents(question)
     evidence, recommendations = _snapshot_evidence(snapshot)
-    question = (question or "").strip()
-    if not question:
-        question = "请解释当前电磁态势风险。"
+    knowledge = _knowledge_records(question)
+    tool_evidence = _tool_evidence(tool_context, intents)
     if status["mode"] == "online":
         try:
-            return _online_answer(question, snapshot, history or [], evidence, recommendations)
+            return _online_answer(question, snapshot, history or [], evidence, recommendations, tool_evidence, knowledge)
         except Exception as exc:
-            answer = _offline_answer(question, snapshot, evidence, recommendations)
+            answer = _format_offline_answer(question, snapshot, evidence, tool_evidence, knowledge)
             return {
                 "mode": "offline",
                 "provider": "local-rules",
                 "model": "local-rules",
                 "answer": answer,
-                "evidence": evidence,
+                "evidence": evidence + tool_evidence,
                 "recommendations": recommendations,
+                "knowledge": knowledge,
                 "history_used": len(history or []),
                 "warning": f"online LLM unavailable, used offline fallback: {exc}",
+                "guardrails": {"llm_role": "explanation_and_decision_support_only"},
             }
-    answer = _offline_answer(question, snapshot, evidence, recommendations)
+    answer = _format_offline_answer(question, snapshot, evidence, tool_evidence, knowledge)
     return {
         "mode": "offline",
         "provider": status["provider"],
         "model": status["model"],
         "answer": answer,
-        "evidence": evidence,
+        "evidence": evidence + tool_evidence,
         "recommendations": recommendations,
+        "knowledge": knowledge,
         "history_used": len(history or []),
         "references": AGENT_REFERENCES,
+        "guardrails": {"llm_role": "explanation_and_decision_support_only"},
     }

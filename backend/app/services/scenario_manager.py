@@ -1,9 +1,10 @@
-﻿"""Scenario loading and simulation orchestration."""
+"""Scenario loading and simulation orchestration."""
 
 from __future__ import annotations
 
 import json
 import math
+from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -382,12 +383,126 @@ class SimulationManager:
         if view in {"itu", "references", "itu_references"}:
             return self.itu_references()
         raise ValueError(f"Unsupported query view: {view}")
+    def _composite_interference(self, snap: SituationalSnapshot) -> dict:
+        active_details = []
+        style_counter: Counter[str] = Counter()
+        affected_links: dict[str, set[str]] = defaultdict(set)
+        affected_freqs: dict[str, set[float]] = defaultdict(set)
+        power_by_jammer: dict[str, float] = defaultdict(float)
+        meta = {item.get("id"): item for item in snap.jammers}
+        for link in snap.links:
+            if not link.visible:
+                continue
+            for detail in link.active_jammers:
+                jammer_id = detail.get("id")
+                if not jammer_id:
+                    continue
+                mode = detail.get("mode") or detail.get("style") or meta.get(jammer_id, {}).get("mode") or "unknown"
+                style_counter[str(mode)] += 1
+                affected_links[jammer_id].add(link.link_id)
+                if link.center_freq_hz:
+                    affected_freqs[jammer_id].add(link.center_freq_hz)
+                rx_power = float(detail.get("rx_power_dbm", -999.0))
+                if rx_power > -250:
+                    power_by_jammer[jammer_id] += 10 ** (rx_power / 10.0)
+                active_details.append({"link_id": link.link_id, **detail})
+        ranking = []
+        for jammer_id, linear_power in power_by_jammer.items():
+            info = meta.get(jammer_id, {})
+            ranking.append({
+                "jammer_id": jammer_id,
+                "name": info.get("name", ""),
+                "type": info.get("type") or info.get("source_type"),
+                "mode": info.get("mode") or info.get("style"),
+                "aggregate_rx_power_dbm": round(10 * math.log10(max(linear_power, 1e-18)), 2),
+                "affected_link_count": len(affected_links[jammer_id]),
+                "affected_links": sorted(affected_links[jammer_id])[:12],
+                "affected_frequency_hz": sorted(affected_freqs[jammer_id])[:8],
+            })
+        ranking.sort(key=lambda item: (item["affected_link_count"], item["aggregate_rx_power_dbm"]), reverse=True)
+        affected_band_count = len({freq for values in affected_freqs.values() for freq in values})
+        return {
+            "source_count": len(snap.jammers),
+            "active_source_count": len(ranking),
+            "affected_link_count": len({item["link_id"] for item in active_details}),
+            "affected_frequency_count": affected_band_count,
+            "style_distribution": dict(style_counter),
+            "dominant_sources": ranking[:8],
+            "active_details": active_details[:80],
+        }
+
+    @staticmethod
+    def _risk_explanations(snap: SituationalSnapshot, spectrum_resources: dict) -> list[dict]:
+        conflict_by_link: dict[str, list[dict]] = defaultdict(list)
+        for conflict in spectrum_resources.get("conflicts", []):
+            for link_id in [conflict.get("link_id"), conflict.get("left_link_id"), conflict.get("right_link_id")]:
+                if link_id:
+                    conflict_by_link[link_id].append(conflict)
+        explanations = []
+        for link in sorted([item for item in snap.links if item.visible], key=lambda item: item.sinr_db)[:30]:
+            reasons = []
+            if link.active_jammers:
+                top = sorted(link.active_jammers, key=lambda item: item.get("rx_power_dbm", -999), reverse=True)[0]
+                reasons.append(f"dominant_jammer:{top.get('id')}:{top.get('mode', '-')}")
+            if conflict_by_link.get(link.link_id):
+                reasons.append(f"spectrum_conflict:{conflict_by_link[link.link_id][0].get('conflict_type')}")
+            if link.physical_consistency and not link.physical_consistency.get("passed", True):
+                reasons.append("physical_consistency:" + ",".join(link.physical_consistency.get("violations", [])[:3]))
+            if link.availability.get("state") in {"degraded", "outage"}:
+                reasons.append(f"availability:{link.availability.get('state')}")
+            if reasons:
+                explanations.append({
+                    "link_id": link.link_id,
+                    "risk_level": link.risk_level.value,
+                    "sinr_db": round(link.sinr_db, 2),
+                    "center_freq_hz": link.center_freq_hz,
+                    "reasons": reasons,
+                    "active_jammers": link.active_jammers[:3],
+                    "conflicts": conflict_by_link.get(link.link_id, [])[:3],
+                    "link_budget": link.link_budget,
+                    "propagation_loss": link.propagation_loss,
+                })
+        return explanations
+
+    def _report_export_payload(self, snap: SituationalSnapshot) -> dict:
+        forecast = self.forecast(ForecastRequest(horizons_s=[30, 60, 300, 600])) if self.prediction and self.current_time else {"multi_scale": []}
+        affected_links = [link for link in snap.links if link.visible and (link.risk_level.value in {"moderate", "severe", "unavailable"} or link.active_jammers)]
+        affected_links = sorted(affected_links, key=lambda item: item.sinr_db)[:50]
+        return {
+            "timestamp": snap.timestamp.isoformat(),
+            "scenario_id": snap.scenario_id,
+            "summary": snap.kpi,
+            "affected_links": [{
+                "link_id": link.link_id,
+                "link_type": link.link_type.value,
+                "risk_level": link.risk_level.value,
+                "sinr_db": round(link.sinr_db, 2),
+                "snr_db": round(link.snr_db, 2),
+                "inr_db": round(link.inr_db, 2),
+                "ber": link.ber,
+                "capacity_mbps": link.capacity_mbps,
+                "availability": link.availability,
+                "center_freq_hz": link.center_freq_hz,
+                "active_jammers": link.active_jammers[:3],
+            } for link in affected_links],
+            "risk_statistics": self.risk.assess_dimensions(snap) if self.risk else {},
+            "spectrum_conflict_summary": snap.spectrum_resources.get("summary", {}),
+            "top_spectrum_conflicts": snap.spectrum_resources.get("conflict_bins", [])[:12],
+            "prediction": forecast,
+            "jammer_impact_ranking": snap.kpi.get("composite_interference", {}).get("dominant_sources", []),
+            "feedback_summary": self.feedback_samples(5),
+        }
     def _enrich_snapshot(self, snap: SituationalSnapshot) -> SituationalSnapshot:
         if not self.scenario:
             return snap
         spectrum_resources = build_spectrum_resource_model(snap, self.scenario)
+        composite_interference = self._composite_interference(snap)
+        risk_explanations = self._risk_explanations(snap, spectrum_resources)
+        spectrum_resources["composite_interference"] = composite_interference
+        spectrum_resources["risk_explanations"] = risk_explanations
         snap.spectrum_resources = spectrum_resources
         snap.situation_heatmap = build_situation_heatmap(snap, spectrum_resources)
+        snap.situation_heatmap["risk_explanations"] = risk_explanations[:20]
         visible = [link for link in snap.links if link.visible]
         severe = [link for link in visible if link.risk_level.value in ("severe", "unavailable")]
         avg_sinr = sum(link.sinr_db for link in visible) / max(len(visible), 1)
@@ -402,6 +517,8 @@ class SimulationManager:
             "severe_risk_links": len(severe),
             "average_sinr_db": round(avg_sinr, 2),
             "spectrum_conflicts": spectrum_resources.get("summary", {}).get("conflict_count", 0),
+            "composite_interference": composite_interference,
+            "risk_explanation_count": len(risk_explanations),
         }
         return snap
 
@@ -457,7 +574,49 @@ class SimulationManager:
 
     def forecast(self, req: ForecastRequest) -> dict:
         horizons = [max(30, min(600, int(item))) for item in req.horizons_s]
-        return {"current_time": self.current_time.isoformat() if self.current_time else None, "multi_scale": [self.predict(PredictionRequest(horizon_sec=h, link_ids=req.link_ids)) for h in horizons]}
+        multi_scale = [self.predict(PredictionRequest(horizon_sec=h, link_ids=req.link_ids)) for h in horizons]
+        high_risk_links = []
+        high_risk_frequency_set = set()
+        risk_evolution = []
+        confidences = []
+        for item in multi_scale:
+            horizon = item.get("horizon_sec")
+            links = item.get("high_risk_links", [])
+            high_risk_links.extend({**link, "horizon_sec": horizon} for link in links[:10])
+            for freq in item.get("high_risk_frequencies_hz", []):
+                high_risk_frequency_set.add(freq)
+            predictions = item.get("link_predictions", [])
+            if predictions:
+                avg_sinr = sum(float(link.get("predicted_sinr_db", 0.0)) for link in predictions) / len(predictions)
+                high_count = sum(1 for link in predictions if link.get("predicted_risk_level") in {"moderate", "severe", "unavailable"})
+                risk_evolution.append({"horizon_sec": horizon, "average_predicted_sinr_db": round(avg_sinr, 2), "predicted_high_risk_count": high_count})
+                confidences.extend(float(link.get("prediction_confidence", 0.0)) for link in predictions)
+        high_risk_links = sorted(high_risk_links, key=lambda link: link.get("predicted_sinr_db", 999))[:20]
+        current_snap = self.get_snapshot() if self.scenario else None
+        high_risk_regions = []
+        if current_snap:
+            for region in current_snap.situation_heatmap.get("top_regions", [])[:5]:
+                high_risk_regions.append({
+                    "region": region.get("region"),
+                    "max_risk": region.get("max_risk", 0.0),
+                    "dominant_jammers": region.get("dominant_jammers", []),
+                })
+        return {
+            "current_time": self.current_time.isoformat() if self.current_time else None,
+            "multi_scale": multi_scale,
+            "future_high_risk_links": high_risk_links,
+            "high_risk_frequency_bands_hz": sorted(high_risk_frequency_set)[:12],
+            "high_risk_spatial_regions": high_risk_regions,
+            "interference_strength_trend": risk_evolution,
+            "link_risk_evolution": risk_evolution,
+            "prediction_confidence": {
+                "mean": round(sum(confidences) / len(confidences), 3) if confidences else 0.0,
+                "min": round(min(confidences), 3) if confidences else 0.0,
+                "max": round(max(confidences), 3) if confidences else 0.0,
+            },
+            "feedback_samples": feedback_count(),
+            "method": "orbit_extrapolation+lstm_trend",
+        }
 
     def prediction_compare(self) -> dict:
         if len(self._history) < 2:
@@ -529,14 +688,53 @@ class SimulationManager:
             self.current_time = base + timedelta(seconds=offset)
             self._snapshot_cache_key = None
             snap = self.get_snapshot()
-            items.append({"offset_sec": offset, "timestamp": snap.timestamp.isoformat(), "kpi": snap.kpi, "risk": {"severe_risk_links": snap.kpi.get("severe_risk_links", 0), "spectrum_conflicts": snap.kpi.get("spectrum_conflicts", 0)}, "top_conflicts": snap.spectrum_resources.get("conflict_bins", [])[:5]})
+            items.append({
+                "offset_sec": offset,
+                "timestamp": snap.timestamp.isoformat(),
+                "kpi": snap.kpi,
+                "risk": {"severe_risk_links": snap.kpi.get("severe_risk_links", 0), "spectrum_conflicts": snap.kpi.get("spectrum_conflicts", 0)},
+                "top_conflicts": snap.spectrum_resources.get("conflict_bins", [])[:5],
+                "affected_links": self._report_export_payload(snap).get("affected_links", [])[:10],
+                "jammer_impact_ranking": snap.kpi.get("composite_interference", {}).get("dominant_sources", [])[:5],
+                "risk_explanations": snap.spectrum_resources.get("risk_explanations", [])[:5],
+            })
         self.current_time = base
         self._snapshot_cache_key = None
         return {"mode": "offline-batch", "start_sec": start, "end_sec": end, "step_sec": step, "items": items}
 
+    def report_export(self) -> dict:
+        snap = self.get_snapshot()
+        return self._report_export_payload(snap)
+    def _agent_tool_context(self, question: str) -> dict:
+        """Collect deterministic service outputs for the explanation agent."""
+        if not self.scenario:
+            return {}
+        text = (question or "").lower()
+        wants_forecast = any(token in text for token in ["预测", "趋势", "forecast", "future", "未来", "30", "60", "300", "600"])
+        wants_spectrum = any(token in text for token in ["频", "冲突", "spectrum", "conflict", "资源"])
+        wants_report = any(token in text for token in ["报告", "总结", "实验", "report", "summary", "导出"])
+        wants_downstream = any(token in text for token in ["下游", "告警", "payload", "alert", "处置", "建议"])
+        wants_risk = any(token in text for token in ["风险", "risk", "降级", "为什么", "原因"])
+        context: dict = {}
+        snap = self.get_snapshot()
+        if wants_risk and self.risk:
+            context["risk_assessment"] = self.risk.assess_dimensions(snap)
+        if wants_forecast and self.prediction and self.current_time:
+            context["forecast"] = self.forecast(ForecastRequest(horizons_s=[30, 60, 300, 600]))
+        if wants_spectrum:
+            context["spectrum_conflicts"] = self.spectrum_conflicts()
+        if wants_report:
+            context["report"] = self.report_export()
+        if wants_downstream:
+            context["downstream_payload"] = self.export_downstream_payload()
+        if not context and self.risk:
+            context["risk_assessment"] = self.risk.assess_dimensions(snap)
+        return context
+
     def agent_chat(self, req: AgentChatRequest) -> dict:
         snap = self.get_snapshot() if req.include_context and self.scenario else None
-        return chat_with_agent(req.question, snapshot=snap, history=req.history)
+        tool_context = self._agent_tool_context(req.question) if req.include_context and self.scenario else {}
+        return chat_with_agent(req.question, snapshot=snap, history=req.history, tool_context=tool_context)
 
     def export_downstream_payload(self) -> dict:
         snap = self.get_snapshot()
@@ -551,6 +749,12 @@ class SimulationManager:
 
 
 sim_manager = SimulationManager()
+
+
+
+
+
+
 
 
 

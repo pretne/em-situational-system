@@ -32,7 +32,43 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
     function switchPage(page){uiState.activePage=page;document.querySelectorAll('.page').forEach(item=>item.classList.toggle('active',item.id===`page-${page}`));document.querySelectorAll('.tab-button').forEach(item=>item.classList.toggle('active',item.dataset.page===page));setTimeout(resizeCharts,80)}
     function initPageTabs(){document.querySelectorAll('.tab-button[data-page]').forEach(button=>button.addEventListener('click',()=>switchPage(button.dataset.page)))}
     function visibleIslLinks(){return (state.currentSnapshot?.links||[]).filter(i=>i.visible&&i.link_type==='isl')}
+    function appendLiveTrend(snapshot, alertCount=0){
+      if(!snapshot)return;
+      const visible=(snapshot.links||[]).filter(i=>i.visible);
+      const highRisk=visible.filter(i=>HIGH_RISK.includes(i.risk_level));
+      const timestamp=snapshot.timestamp||new Date().toISOString();
+      const last=state.liveTrend[state.liveTrend.length-1];
+      if(last&&last.timestamp===timestamp)return;
+      state.liveTrend.push({
+        timestamp,
+        visible_link_count:visible.length,
+        average_sinr_db:Number(snapshot.kpi?.average_sinr_db??(visible.reduce((sum,i)=>sum+(Number(i.sinr_db)||0),0)/Math.max(visible.length,1))),
+        high_risk_link_count:highRisk.length,
+        alert_count:Number(alertCount)||0,
+        severe_alert_count:0
+      });
+      state.liveTrend=state.liveTrend.slice(-80);
+    }
     function linkEndpointsSelected(link){return link&&(link.source_id===state.selectedSatelliteId||link.target_id===state.selectedSatelliteId)}
+    function renderBudgetSummary(link){
+      if(!link)return '';
+      const perf=link.performance_metrics||{};const budget=link.link_budget||{};const loss=link.propagation_loss||{};const availability=link.availability||{};
+      const rows=[
+        ['SNR/INR',`${formatNumber(perf.snr_db??link.snr_db,1)} / ${formatNumber(perf.inr_db??link.inr_db,1)} dB`],
+        ['BER/容量',`${formatNumber(perf.ber??link.ber,6)} / ${formatNumber(perf.capacity_mbps??link.capacity_mbps,1)} Mbps`],
+        ['可用性',`${formatNumber(availability.percent??perf.availability_percent,1)}% ${availability.state||''}`],
+        ['收/噪/扰',`${formatNumber(budget.received_signal_dbm??link.rx_power_dbm,1)} / ${formatNumber(budget.noise_power_dbm??link.noise_power_dbm,1)} / ${formatNumber(budget.interference_power_dbm??link.interference_power_dbm,1)} dBm`],
+        ['损耗',`${formatNumber(loss.total_loss_db,1)} dB (FSPL ${formatNumber(loss.free_space_loss_db,1)})`],
+        ['ITU参考',Object.keys(loss.references||{}).join(', ')||'P.525/P.676/P.618/P.838']
+      ];
+      return `<div class="mini-title">链路预算</div>${rows.map(([a,b])=>`<div class="info-row"><span>${a}</span><span>${b}</span></div>`).join('')}`
+    }
+    function renderRiskReasons(link){
+      const explanations=state.currentSnapshot?.spectrum_resources?.risk_explanations||[];
+      const item=explanations.find(i=>i.link_id===link?.link_id);
+      if(!item)return '';
+      return `<div class="mini-title">风险溯源</div>${(item.reasons||[]).slice(0,4).map(i=>`<div class="alert-item">${i}</div>`).join('')}`
+    }
     function linkAnalysis(link){
       if(!link)return state.globalExplanation||'-';
       const level=link.risk_level||'normal';
@@ -48,7 +84,7 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
       const explanation=document.getElementById('liveExplanation');
       const selectedLink=(state.currentSnapshot?.links||[]).find(i=>i.link_id===state.selectedLinkId);
       if(selectedLink){
-        target.innerHTML=[['链路',displayLinkId(selectedLink.link_id)],['端点',`${selectedLink.source_id} ⇄ ${selectedLink.target_id}`],['SINR',`${formatNumber(selectedLink.sinr_db,1)} dB`],['距离',`${formatNumber(selectedLink.range_km,1)} km`],['时延',`${formatNumber(selectedLink.propagation_delay_ms,2)} ms`],['频率',`${formatNumber((selectedLink.center_freq_hz||0)/1e9,2)} GHz`],['风险',`<span class="${riskClass(selectedLink.risk_level)}">${selectedLink.risk_level}</span>`]].map(([a,b])=>`<div class="info-row"><span>${a}</span><span>${b}</span></div>`).join('');
+        target.innerHTML=[['链路',displayLinkId(selectedLink.link_id)],['端点',`${selectedLink.source_id} ⇄ ${selectedLink.target_id}`],['SINR',`${formatNumber(selectedLink.sinr_db,1)} dB`],['距离',`${formatNumber(selectedLink.range_km,1)} km`],['时延',`${formatNumber(selectedLink.propagation_delay_ms,2)} ms`],['频率',`${formatNumber((selectedLink.center_freq_hz||0)/1e9,2)} GHz`],['风险',`<span class="${riskClass(selectedLink.risk_level)}">${selectedLink.risk_level}</span>`]].map(([a,b])=>`<div class="info-row"><span>${a}</span><span>${b}</span></div>`).join('')+renderBudgetSummary(selectedLink)+renderRiskReasons(selectedLink);
         explanation.textContent=linkAnalysis(selectedLink);
         return
       }
@@ -126,8 +162,10 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
       box.innerHTML=`<table><thead><tr><th>Method</th><th>RMSE</th><th>Coverage</th><th>Low SINR</th><th>Accuracy</th><th>Alerts</th></tr></thead><tbody>${comparison.map(i=>`<tr><td>${i.completion_method}</td><td>${formatNumber(i.metrics.completion_error_rmse,3)}</td><td>${formatPercent(i.metrics.coverage_rate)}</td><td>${formatPercent(i.metrics.low_sinr_link_ratio)}</td><td>${formatPercent(i.metrics.future_high_risk_identification_accuracy)}</td><td>${i.metrics.alert_count}</td></tr>`).join('')}</tbody></table>`
     }
     function renderTrendChart(){
-      const points=state.currentReplay?.time_series||[];if(!points.length){trendChart.clear();return}
-      trendChart.setOption({backgroundColor:'transparent',tooltip:{trigger:'axis'},legend:{textStyle:{color:'#94a3b8'}},xAxis:{type:'category',data:points.map(i=>i.timestamp.slice(11,19)),axisLabel:{color:'#94a3b8'}},yAxis:[{type:'value',name:'SINR/Links',axisLabel:{color:'#94a3b8'}},{type:'value',name:'Alerts',axisLabel:{color:'#94a3b8'}}],series:[{name:'Avg SINR',type:'line',data:points.map(i=>i.average_sinr_db),lineStyle:{color:'#38bdf8'},symbol:'none'},{name:'High-risk Links',type:'line',data:points.map(i=>i.high_risk_link_count),lineStyle:{color:'#f87171'},symbol:'none'},{name:'Alerts',type:'bar',yAxisIndex:1,data:points.map(i=>i.alert_count),itemStyle:{color:'rgba(251,191,36,0.7)'}}]})
+      const replayPoints=state.currentReplay?.time_series||[];
+      const points=replayPoints.length?replayPoints:state.liveTrend;
+      if(!points.length){trendChart.clear();return}
+      trendChart.setOption({backgroundColor:'transparent',tooltip:{trigger:'axis'},legend:{textStyle:{color:'#94a3b8'}},xAxis:{type:'category',data:points.map(i=>(i.timestamp||'').slice(11,19)),axisLabel:{color:'#94a3b8'}},yAxis:[{type:'value',name:'SINR/Links',axisLabel:{color:'#94a3b8'}},{type:'value',name:'Alerts',axisLabel:{color:'#94a3b8'}}],series:[{name:replayPoints.length?'Avg SINR':'Live Avg SINR',type:'line',data:points.map(i=>i.average_sinr_db),lineStyle:{color:'#38bdf8'},symbol:'none'},{name:replayPoints.length?'High-risk Links':'Live High-risk Links',type:'line',data:points.map(i=>i.high_risk_link_count),lineStyle:{color:'#f87171'},symbol:'none'},{name:replayPoints.length?'Alerts':'Live Alerts',type:'bar',yAxisIndex:1,data:points.map(i=>i.alert_count),itemStyle:{color:'rgba(251,191,36,0.7)'}}]})
     }
     function setupReplay(){const slider=document.getElementById('replaySlider');const points=state.currentReplay?.time_series||[];slider.max=Math.max(points.length-1,0);slider.value=points.length?points.length-1:0;renderReplayPoint()}
     function renderReplayPoint(){const slider=document.getElementById('replaySlider');const points=state.currentReplay?.time_series||[];const index=Number(slider.value||0);document.getElementById('replayIndex').textContent=`${points.length?index+1:0} / ${points.length}`;const point=points[index];const stats=document.getElementById('replayStats');if(!point){stats.innerHTML='<div class="empty">暂无回放数据。</div>';return}stats.innerHTML=[`时间: ${point.timestamp.replace('T',' ').slice(0,19)}`,`可见链路: ${point.visible_link_count}`,`平均 SINR: ${formatNumber(point.average_sinr_db)} dB`,`高风险链路: ${point.high_risk_link_count}`,`累计告警: ${point.alert_count}`,`严重告警: ${point.severe_alert_count}`,state.currentReplay?.conclusion||''].map(i=>`<div>${i}</div>`).join('')}
@@ -150,7 +188,7 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
     }
     function setSpectrumView(view){uiState.spectrumView=view;document.querySelectorAll('[data-spectrum-view]').forEach(item=>item.classList.toggle('active',item.dataset.spectrumView===view));renderSpectrumChart(state.currentSnapshot)}
     function renderLiveCharts(snapshot){
-      if(!snapshot)return;renderSpectrumChart(snapshot);
+      if(!snapshot)return;renderSpectrumChart(snapshot);renderTrendChart();
       const links=(snapshot.links||[]).filter(i=>i.visible).slice(0,30);
       sinrChart.setOption({backgroundColor:'transparent',tooltip:{trigger:'axis'},xAxis:{type:'category',data:links.map(i=>i.link_id.slice(0,12)),axisLabel:{color:'#94a3b8',rotate:45,fontSize:9}},yAxis:{type:'value',axisLabel:{color:'#94a3b8'}},series:[{type:'bar',data:links.map(i=>({value:i.sinr_db,itemStyle:{color:i.sinr_db<10?'#f87171':'#34d399'}}))}]})
     }
@@ -158,7 +196,7 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
     function formatDurationSec(seconds){const v=Math.max(0,Math.round(Number(seconds)||0));const h=Math.floor(v/3600);const m=Math.floor((v%3600)/60);const s=v%60;return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`}
     function setTimelineUi(timeS,status){uiState.timeline.timeS=Math.max(0,Math.min(uiState.timeline.maxS,Number(timeS)||0));const range=document.getElementById('timelineRange');const clock=document.getElementById('timelineClock');const label=document.getElementById('timelineStatus');const play=document.getElementById('timelinePlayButton');if(range)range.value=String(Math.round(uiState.timeline.timeS));if(clock)clock.textContent=formatDurationSec(uiState.timeline.timeS);if(label)label.textContent=status||(uiState.timeline.playing?'实时刷新':'暂停回放');if(play)play.textContent=uiState.timeline.playing?'暂停':'播放'}
     function normalizeCompatSnapshot(payload){return {...payload,timestamp:payload.time_axis?.timestamp||payload.current_time||new Date().toISOString(),spectrum_grid:payload.spectrum||payload.spectrum_grid,jammers:payload.interference||payload.jammers||[],explanation:payload.explanation||'兼容快照已加载。'}}
-    function renderLiveSnapshot(snapshot,positions=[],meta={}){state.currentSnapshot=snapshot;state.globalExplanation=snapshot.explanation||state.globalExplanation||'-';renderLiveCharts(snapshot);updateGlobe(positions);const visible=(snapshot.links||[]).filter(i=>i.visible);const highRisk=visible.filter(i=>HIGH_RISK.includes(i.risk_level));document.getElementById('liveScenarioName').textContent=meta.scenarioName||snapshot.scenario_id||'-';document.getElementById('liveTimestamp').textContent=(snapshot.timestamp||'-').slice(0,19).replace('T',' ');document.getElementById('liveVisibleLinks').textContent=visible.length;document.getElementById('liveHighRisk').textContent=highRisk.length;renderEnhancementPanels(snapshot);renderSelectedInfo()}
+    function renderLiveSnapshot(snapshot,positions=[],meta={}){state.currentSnapshot=snapshot;state.globalExplanation=snapshot.explanation||state.globalExplanation||'-';appendLiveTrend(snapshot);renderLiveCharts(snapshot);updateGlobe(positions);const visible=(snapshot.links||[]).filter(i=>i.visible);const highRisk=visible.filter(i=>HIGH_RISK.includes(i.risk_level));document.getElementById('liveScenarioName').textContent=meta.scenarioName||snapshot.scenario_id||'-';document.getElementById('liveTimestamp').textContent=(snapshot.timestamp||'-').slice(0,19).replace('T',' ');document.getElementById('liveVisibleLinks').textContent=visible.length;document.getElementById('liveHighRisk').textContent=highRisk.length;renderEnhancementPanels(snapshot);renderSelectedInfo()}
     async function loadTimelineSnapshot(timeS){const step=timelineStep();const safeTime=Math.max(0,Math.round(Number(timeS)||0));const payload=await api(`/snapshot?time_s=${safeTime}&step_s=${step}`);const snap=normalizeCompatSnapshot(payload);renderLiveSnapshot(snap,payload.satellites||[],{scenarioName:payload.scenario_id});setTimelineUi(payload.time_axis?.time_s??safeTime,`回放快照 / 步长 ${step}s`);return payload}
     function previewTimeline(value){setTimelineUi(value,'预览时间点')}
     async function commitTimeline(value){uiState.timeline.playing=false;setTimelineUi(value,'加载快照中');try{await loadTimelineSnapshot(Number(value)||0)}catch(error){document.getElementById('timelineStatus').textContent='快照加载失败';document.getElementById('liveExplanation').textContent='指定时间态势快照加载失败。'}}
@@ -192,7 +230,7 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
         const snapshot=await api(`/api/v1/situational/current?${currentQuery}`);
         const [positions,alerts,scenario,dataSources,modeInfo]=await Promise.all([api(`/api/v1/constellation/positions?${positionsQuery}`),api('/api/v1/alerts?limit=12'),api('/api/v1/scenario/current').catch(()=>({})),api('/api/v1/scenario/data-sources').catch(()=>([])),api('/api/v1/scenario/mode').catch(()=>(null))]);
         if(modeInfo){state.scenarioMode=modeInfo;renderModeStatus()}
-        state.currentSnapshot=snapshot;state.globalExplanation=snapshot.explanation||'-';renderLiveCharts(snapshot);updateGlobe(positions);
+        state.currentSnapshot=snapshot;state.globalExplanation=snapshot.explanation||'-';appendLiveTrend(snapshot,alerts.length);renderLiveCharts(snapshot);updateGlobe(positions);
         const visible=(snapshot.links||[]).filter(i=>i.visible);const highRisk=visible.filter(i=>HIGH_RISK.includes(i.risk_level));
         document.getElementById('liveScenarioName').textContent=scenario.name||snapshot.scenario_id||'-';
         document.getElementById('liveTimestamp').textContent=(snapshot.timestamp||'-').slice(0,19).replace('T',' ');
@@ -205,6 +243,9 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
       const resources=snapshot?.spectrum_resources||{};
       const summary=resources.summary||{};
       const conflicts=(resources.conflict_bins||resources.conflicts||[]).slice(0,5);
+      const composite=resources.composite_interference||snapshot?.kpi?.composite_interference||{};
+      const dominantSources=composite.dominant_sources||[];
+      const riskReasons=resources.risk_explanations||[];
       const heat=snapshot?.situation_heatmap||{};
       const topRegions=heat.top_regions||[];
       const spectrumPanel=document.getElementById('spectrumResourcePanel');
@@ -212,15 +253,19 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
       if(spectrumPanel){
         const rows=[
           `分配 ${summary.allocation_count||0} 条 / 冲突 ${summary.conflict_count||0} 项`,
-          `高风险冲突 ${summary.high_risk_conflict_count||0} 项`,
-          ...conflicts.map(i=>`${i.kind||'conflict'} | ${i.relation||'-'} | 风险 ${formatNumber(i.risk_score,1)}`)
+          `高风险冲突 ${summary.high_risk_conflict_count||0} 项 / 类型 ${(summary.conflict_types||[]).join(', ')||'-'}`,
+          `活跃干扰源 ${composite.active_source_count||0} 个 / 受扰链路 ${composite.affected_link_count||0} 条`,
+          ...dominantSources.slice(0,3).map(i=>`主导 ${i.jammer_id} | ${i.mode||'-'} | 影响 ${i.affected_link_count||0} 条`),
+          ...conflicts.map(i=>`${i.kind||'conflict'} | ${i.conflict_type||i.relation||'-'} | 风险 ${formatNumber(i.risk_score,1)}`)
         ];
         spectrumPanel.innerHTML=rows.map(i=>`<div>${i}</div>`).join('')||'<div class="empty">暂无频谱资源。</div>';
       }
       if(heatmapPanel){
         const rows=[
           `热点 ${heat.summary?.hotspot_count||0} 个 / 最高风险 ${formatNumber(heat.summary?.max_risk||0,1)}`,
-          ...topRegions.slice(0,4).map(i=>`${i.region} | ${i.count} 条链路 | 风险 ${formatNumber(i.max_risk,1)}`)
+          `REM ${heat.summary?.rem_method||'-'} | 模式 ${(heat.summary?.dominant_interference_modes||[]).join(', ')||'-'}`,
+          ...topRegions.slice(0,3).map(i=>`${i.region} | ${i.count} 条链路 | 风险 ${formatNumber(i.max_risk,1)}`),
+          ...riskReasons.slice(0,3).map(i=>`${i.link_id} | ${i.risk_level} | ${(i.reasons||[])[0]||'-'}`)
         ];
         heatmapPanel.innerHTML=rows.map(i=>`<div>${i}</div>`).join('')||'<div class="empty">暂无热力数据。</div>';
       }
@@ -383,6 +428,9 @@ export function initDashboardPage(){
   refreshAgentStatus();
   setInterval(()=>{ if(uiState.timeline.playing) refreshLiveView({realtime:true}) },12000);
 }
+
+
+
 
 
 
