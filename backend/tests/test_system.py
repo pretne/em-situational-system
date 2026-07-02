@@ -403,3 +403,107 @@ def test_query_view_additional_aggregations(manager):
     timed = manager.query_view({"view": "snapshot", "time_s": 30})
     assert "timestamp" in timed
     assert timed["scenario_id"] == manager.scenario.scenario_id
+
+
+def test_inter_compat_payload_helpers(manager):
+    from app.api.routes import _inter_snapshot_payload, _snapshot_json
+    from app.services.scenario_manager import sim_manager
+
+    scenario_path = Path(__file__).resolve().parents[2] / "data" / "scenarios" / "demo_leo_v0.json"
+    sim_manager.load_scenario(scenario_path)
+    snapshot = sim_manager.get_snapshot().model_dump(mode="json")
+    payload = _inter_snapshot_payload(snapshot)
+
+    assert payload["simulation_time_s"] >= 0
+    assert "time_axis" in payload
+    assert payload["links"]
+    assert payload["sinr"]
+    assert payload["spectrum_resources"]
+    assert payload["prediction"]["multi_scale"]
+    assert _snapshot_json()["scenario_id"]
+
+
+def test_inter_compat_http_routes(manager):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.services.scenario_manager import sim_manager
+
+    scenario_path = Path(__file__).resolve().parents[2] / "data" / "scenarios" / "demo_leo_v0.json"
+    sim_manager.load_scenario(scenario_path)
+    client = TestClient(app)
+
+    snapshot = client.get("/snapshot")
+    assert snapshot.status_code == 200
+    snapshot_data = snapshot.json()
+    assert "simulation_time_s" in snapshot_data
+    assert snapshot_data["links"]
+    assert snapshot_data["prediction"]["multi_scale"]
+
+    sinr = client.get("/get_sinr")
+    assert sinr.status_code == 200
+    assert sinr.json()["sinr"]
+
+    propagation = client.get("/get_propagation?limit=3")
+    assert propagation.status_code == 200
+    propagation_data = propagation.json()
+    assert propagation_data["summary"]["sampled_links"] == 3
+    assert "propagation" in propagation_data
+
+    sparse = client.get("/sparse/completion")
+    assert sparse.status_code == 200
+    assert "spectrum_completion" in sparse.json()
+
+    capabilities = client.get("/capabilities")
+    assert capabilities.status_code == 200
+    assert "orbit_inputs" in capabilities.json()
+
+    orbit = client.get("/orbit/catalog")
+    assert orbit.status_code == 200
+    assert orbit.json()["satellite_count"] > 0
+
+    forecast = client.post("/prediction/forecast", json={"horizons_s": [30, 60]})
+    assert forecast.status_code == 200
+    assert len(forecast.json()["multi_scale"]) == 2
+
+    query = client.post("/query", json={"view": "links"})
+    assert query.status_code == 200
+    assert query.json()["links"]
+
+
+
+
+def test_frontend_static_contracts_and_alignment_doc():
+    import re
+
+    root = Path(__file__).resolve().parents[2]
+    index = (root / "frontend" / "static" / "index.html").read_text(encoding="utf-8")
+    dashboard = (root / "frontend" / "static" / "js" / "pages" / "DashboardPage.js").read_text(encoding="utf-8")
+    onclick_functions = set(re.findall(r'onclick="([A-Za-z_$][\w$]*)\(', index))
+    exposed_block = dashboard.split("Object.assign(window,", 1)[1].split("});", 1)[0]
+    missing = sorted(name for name in onclick_functions if name not in exposed_block)
+    assert not missing
+
+    assert "class=\"button-row header-actions\"" in index
+    assert "class=\"global-globe-layout\"" in index
+    assert "class=\"panel globe-inspector\"" in index
+    assert "id=\"page-live\"" in index
+    assert "id=\"page-experiment\"" in index
+    assert "id=\"page-analysis\"" in index
+    assert "id=\"page-charts\"" in index
+    assert "id=\"timelineRange\"" in index
+    assert "data-spectrum-view=\"waterfall\"" in index
+    assert "class=\"spectrum-view-actions\"" in index
+    assert "moduleDrawer" not in index
+    assert "module-drawer" not in index
+    assert "mission-strip" not in index
+    assert "mission-timebar" not in index
+    assert "module-launcher" not in index
+    assert "function renderSpectrumChart" in dashboard
+    assert "function setSpectrumView" in dashboard
+    assert "async function loadTimelineSnapshot" in dashboard
+    assert "function openModuleDrawer" not in dashboard
+    assert "em-inter-snapshot" not in dashboard
+
+    alignment = (root / "docs" / "EM_INTER_ALIGNMENT.md").read_text(encoding="utf-8")
+    for phrase in ["inter-compatible", "实时 24 小时时间轴", "频谱四视图", "原有前端 UI 风格", "不新增模块抽屉"]:
+        assert phrase in alignment

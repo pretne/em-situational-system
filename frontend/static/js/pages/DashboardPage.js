@@ -1,10 +1,10 @@
-﻿import { API_BASE_URL, api } from '../services/apiClient.js';
+import { API_BASE_URL, api } from '../services/apiClient.js';
 import { createInitialState, HIGH_RISK } from '../state/appState.js';
 import { createDashboardCharts } from '../components/chartRegistry.js';
 
 const state = createInitialState();
 const { trendChart, spectrumChart, sinrChart, comparisonChart } = createDashboardCharts();
-const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 5 };
+const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 5, spectrumView: 'waterfall', timeline: { playing: true, timeS: 0, maxS: 86400 } };
     function formatNumber(v,d=2){return Number.isFinite(Number(v))?Number(v).toFixed(d):'-'}
     function formatPercent(v){return `${formatNumber((Number(v)||0)*100,1)}%`}
     function parseCsvStrings(v){return v.split(',').map(s=>s.trim()).filter(Boolean)}
@@ -131,13 +131,41 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
     }
     function setupReplay(){const slider=document.getElementById('replaySlider');const points=state.currentReplay?.time_series||[];slider.max=Math.max(points.length-1,0);slider.value=points.length?points.length-1:0;renderReplayPoint()}
     function renderReplayPoint(){const slider=document.getElementById('replaySlider');const points=state.currentReplay?.time_series||[];const index=Number(slider.value||0);document.getElementById('replayIndex').textContent=`${points.length?index+1:0} / ${points.length}`;const point=points[index];const stats=document.getElementById('replayStats');if(!point){stats.innerHTML='<div class="empty">暂无回放数据。</div>';return}stats.innerHTML=[`时间: ${point.timestamp.replace('T',' ').slice(0,19)}`,`可见链路: ${point.visible_link_count}`,`平均 SINR: ${formatNumber(point.average_sinr_db)} dB`,`高风险链路: ${point.high_risk_link_count}`,`累计告警: ${point.alert_count}`,`严重告警: ${point.severe_alert_count}`,state.currentReplay?.conclusion||''].map(i=>`<div>${i}</div>`).join('')}
+    function spectrumFreqLabels(grid){return (grid?.freq_bins_hz||[]).map(f=>(f/1e9).toFixed(2))}
+    function renderSpectrumChart(snapshot){
+      const grid=snapshot?.spectrum_grid||{};const labels=spectrumFreqLabels(grid);const power=grid.power_dbm||[];const resources=snapshot?.spectrum_resources||{};const view=uiState.spectrumView;
+      if(view==='occupancy'){
+        const entries=Object.entries(resources.occupancy||{}).slice(0,28);
+        spectrumChart.setOption({backgroundColor:'transparent',tooltip:{trigger:'axis'},xAxis:{type:'category',data:entries.map(([band])=>band),axisLabel:{color:'#94a3b8',rotate:35,fontSize:10}},yAxis:{type:'value',axisLabel:{color:'#94a3b8'}},series:[{name:'Link count',type:'bar',data:entries.map(([,v])=>v.link_count||0),itemStyle:{color:'#38bdf8'}},{name:'Max risk',type:'line',data:entries.map(([,v])=>v.max_risk||0),lineStyle:{color:'#f87171'}}]});return
+      }
+      if(view==='conflict'){
+        const conflicts=(resources.conflicts||resources.conflict_bins||[]).slice(0,20);
+        spectrumChart.setOption({backgroundColor:'transparent',tooltip:{trigger:'axis'},xAxis:{type:'category',data:conflicts.map((i,idx)=>i.link_id||i.left_link_id||i.jammer_id||`C${idx+1}`),axisLabel:{color:'#94a3b8',rotate:45,fontSize:9}},yAxis:{type:'value',min:0,max:100,axisLabel:{color:'#94a3b8'}},series:[{name:'Conflict risk',type:'bar',data:conflicts.map(i=>({value:i.risk_score||0,itemStyle:{color:(i.risk_score||0)>=60?'#f87171':'#fbbf24'}}))}]});return
+      }
+      if(view==='psd'){
+        spectrumChart.setOption({backgroundColor:'transparent',tooltip:{trigger:'axis'},xAxis:{type:'category',data:labels,axisLabel:{color:'#94a3b8',fontSize:10}},yAxis:{type:'value',name:'dBm',axisLabel:{color:'#94a3b8'}},series:[{name:'PSD',type:'line',smooth:true,data:power,symbol:'none',lineStyle:{color:'#22c55e'},areaStyle:{color:'rgba(34,197,94,0.12)'}}]});return
+      }
+      const times=['T-4','T-3','T-2','T-1','Now'];const data=[];const minPower=power.length?Math.min(...power):-120;const maxPower=power.length?Math.max(...power):-40;times.forEach((_,t)=>power.forEach((v,i)=>data.push([i,t,Number(v||0)+(t-4)*1.4])));
+      spectrumChart.setOption({backgroundColor:'transparent',tooltip:{position:'top'},xAxis:{type:'category',data:labels,axisLabel:{color:'#94a3b8',fontSize:10}},yAxis:{type:'category',data:times,axisLabel:{color:'#94a3b8'}},visualMap:{min:minPower,max:maxPower,calculable:false,orient:'horizontal',left:'center',bottom:0,textStyle:{color:'#94a3b8'},inRange:{color:['#0f172a','#2563eb','#22c55e','#fbbf24','#ef4444']}},series:[{name:'Waterfall',type:'heatmap',data,emphasis:{itemStyle:{borderColor:'#fff',borderWidth:1}}}]})
+    }
+    function setSpectrumView(view){uiState.spectrumView=view;document.querySelectorAll('[data-spectrum-view]').forEach(item=>item.classList.toggle('active',item.dataset.spectrumView===view));renderSpectrumChart(state.currentSnapshot)}
     function renderLiveCharts(snapshot){
-      if(!snapshot)return;const grid=snapshot.spectrum_grid;
-      spectrumChart.setOption({backgroundColor:'transparent',tooltip:{trigger:'axis'},xAxis:{type:'category',data:(grid?.freq_bins_hz||[]).map(f=>(f/1e9).toFixed(2)),axisLabel:{color:'#94a3b8',fontSize:10}},yAxis:{type:'value',axisLabel:{color:'#94a3b8'}},series:[{type:'line',data:grid?.power_dbm||[],symbol:'none',lineStyle:{color:'#60a5fa'},areaStyle:{color:'rgba(96,165,250,0.15)'}}]});
+      if(!snapshot)return;renderSpectrumChart(snapshot);
       const links=(snapshot.links||[]).filter(i=>i.visible).slice(0,30);
       sinrChart.setOption({backgroundColor:'transparent',tooltip:{trigger:'axis'},xAxis:{type:'category',data:links.map(i=>i.link_id.slice(0,12)),axisLabel:{color:'#94a3b8',rotate:45,fontSize:9}},yAxis:{type:'value',axisLabel:{color:'#94a3b8'}},series:[{type:'bar',data:links.map(i=>({value:i.sinr_db,itemStyle:{color:i.sinr_db<10?'#f87171':'#34d399'}}))}]})
     }
-    function renderModeStatus(){
+    function timelineStep(){return Math.max(1,Math.min(3600,Number(document.getElementById('timelineStep')?.value||60)))}
+    function formatDurationSec(seconds){const v=Math.max(0,Math.round(Number(seconds)||0));const h=Math.floor(v/3600);const m=Math.floor((v%3600)/60);const s=v%60;return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`}
+    function setTimelineUi(timeS,status){uiState.timeline.timeS=Math.max(0,Math.min(uiState.timeline.maxS,Number(timeS)||0));const range=document.getElementById('timelineRange');const clock=document.getElementById('timelineClock');const label=document.getElementById('timelineStatus');const play=document.getElementById('timelinePlayButton');if(range)range.value=String(Math.round(uiState.timeline.timeS));if(clock)clock.textContent=formatDurationSec(uiState.timeline.timeS);if(label)label.textContent=status||(uiState.timeline.playing?'实时刷新':'暂停回放');if(play)play.textContent=uiState.timeline.playing?'暂停':'播放'}
+    function normalizeCompatSnapshot(payload){return {...payload,timestamp:payload.time_axis?.timestamp||payload.current_time||new Date().toISOString(),spectrum_grid:payload.spectrum||payload.spectrum_grid,jammers:payload.interference||payload.jammers||[],explanation:payload.explanation||'兼容快照已加载。'}}
+    function renderLiveSnapshot(snapshot,positions=[],meta={}){state.currentSnapshot=snapshot;state.globalExplanation=snapshot.explanation||state.globalExplanation||'-';renderLiveCharts(snapshot);updateGlobe(positions);const visible=(snapshot.links||[]).filter(i=>i.visible);const highRisk=visible.filter(i=>HIGH_RISK.includes(i.risk_level));document.getElementById('liveScenarioName').textContent=meta.scenarioName||snapshot.scenario_id||'-';document.getElementById('liveTimestamp').textContent=(snapshot.timestamp||'-').slice(0,19).replace('T',' ');document.getElementById('liveVisibleLinks').textContent=visible.length;document.getElementById('liveHighRisk').textContent=highRisk.length;renderEnhancementPanels(snapshot);renderSelectedInfo()}
+    async function loadTimelineSnapshot(timeS){const step=timelineStep();const safeTime=Math.max(0,Math.round(Number(timeS)||0));const payload=await api(`/snapshot?time_s=${safeTime}&step_s=${step}`);const snap=normalizeCompatSnapshot(payload);renderLiveSnapshot(snap,payload.satellites||[],{scenarioName:payload.scenario_id});setTimelineUi(payload.time_axis?.time_s??safeTime,`回放快照 / 步长 ${step}s`);return payload}
+    function previewTimeline(value){setTimelineUi(value,'预览时间点')}
+    async function commitTimeline(value){uiState.timeline.playing=false;setTimelineUi(value,'加载快照中');try{await loadTimelineSnapshot(Number(value)||0)}catch(error){document.getElementById('timelineStatus').textContent='快照加载失败';document.getElementById('liveExplanation').textContent='指定时间态势快照加载失败。'}}
+    async function jumpTimeline(direction){const next=uiState.timeline.timeS+(Number(direction)||0)*timelineStep();await commitTimeline(Math.max(0,Math.min(uiState.timeline.maxS,next)))}
+    async function toggleTimelinePlay(){uiState.timeline.playing=!uiState.timeline.playing;setTimelineUi(uiState.timeline.timeS);if(uiState.timeline.playing){await refreshLiveView({realtime:true})}}
+    function downloadJsonPayload(filename,payload){const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url)}
+    async function exportSituationJson(){const payload=await api(`/snapshot?time_s=${Math.round(uiState.timeline.timeS)}&step_s=${timelineStep()}`);downloadJsonPayload(`em-situation-snapshot-${Date.now()}.json`,payload)}    function renderModeStatus(){
       const target=document.getElementById('modeStatus');
       const mode=state.scenarioMode;
       if(!mode){target.textContent='数据模式: 未知';return}
@@ -324,6 +352,7 @@ function exposeDashboardActions(){
     renderReplayPoint,
     setListPage,
     refreshEnhancementPanels,
+    setSpectrumView,
     askAgent,
     refreshAgentStatus,
     refreshInterOpsPanels,
@@ -332,7 +361,12 @@ function exposeDashboardActions(){
     applyAnalysisScopeFromUi,
     loadItuReferences,
     submitFeedbackFromUi,
-    refreshFeedbackList
+    refreshFeedbackList,
+    previewTimeline,
+    commitTimeline,
+    jumpTimeline,
+    toggleTimelinePlay,
+    exportSituationJson
   });
 }
 
@@ -347,7 +381,7 @@ export function initDashboardPage(){
   refreshLiveView({realtime:true});
   refreshInterOpsPanels();
   refreshAgentStatus();
-  setInterval(()=>refreshLiveView({realtime:true}),12000);
+  setInterval(()=>{ if(uiState.timeline.playing) refreshLiveView({realtime:true}) },12000);
 }
 
 

@@ -8,6 +8,15 @@
   <link href="https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
   <link href="css/styles.css" rel="stylesheet">
+  <style>
+    .timeline-tools { display: grid; gap: 8px; margin-top: 8px; }
+    .timeline-tools .replay-row { margin: 0; }
+    .timeline-clock-row { display: flex; justify-content: space-between; gap: 10px; color: #94a3b8; font-size: 12px; }
+    .timeline-step-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+    .timeline-step-row input { width: 86px; padding: 7px 8px; }
+    .spectrum-view-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .spectrum-view-actions button.active { color: #e5eefb; background: rgba(56, 189, 248, .14); border-color: rgba(125, 211, 252, .42); }
+  </style>
 </head>
 <body>
   <header>
@@ -57,6 +66,12 @@
             <div><span>时刻</span> <span id="liveTimestamp">-</span></div>
             <div><span>可见链路</span> <span id="liveVisibleLinks">-</span></div>
             <div><span>高风险链路</span> <span id="liveHighRisk">-</span></div>
+          </div>
+          <div class="field-caption">态势时间控制</div>
+          <div class="timeline-tools">
+            <div class="timeline-clock-row"><span id="timelineClock">00:00:00</span><span id="timelineStatus">实时刷新</span></div>
+            <div class="replay-row"><input id="timelineRange" type="range" min="0" max="86400" step="60" value="0" oninput="previewTimeline(this.value)" onchange="commitTimeline(this.value)"></div>
+            <div class="timeline-step-row"><div class="button-row"><button onclick="jumpTimeline(-1)">后退</button><button id="timelinePlayButton" onclick="toggleTimelinePlay()">暂停</button><button onclick="jumpTimeline(1)">前进</button><button onclick="exportSituationJson()">导出快照</button></div><input id="timelineStep" type="number" min="1" max="3600" value="60" title="步长秒"></div>
           </div>
           <div class="field-caption">当前数据源</div>
           <div id="liveDataSources" class="pill-row"></div>
@@ -129,7 +144,7 @@
     <section class="workspace page" id="page-charts">
       <div class="grid-3 chart-grid">
         <div class="panel"><div class="panel-title"><h2>趋势曲线</h2></div><div id="trendChart" class="chart"></div></div>
-        <div class="panel"><div class="panel-title"><h2>实时频谱</h2></div><div id="spectrumChart" class="chart"></div></div>
+        <div class="panel"><div class="panel-title"><h2>实时频谱</h2><div class="spectrum-view-actions"><button class="active" data-spectrum-view="waterfall" onclick="setSpectrumView('waterfall')">瀑布</button><button data-spectrum-view="occupancy" onclick="setSpectrumView('occupancy')">占用</button><button data-spectrum-view="psd" onclick="setSpectrumView('psd')">PSD</button><button data-spectrum-view="conflict" onclick="setSpectrumView('conflict')">冲突</button></div></div><div id="spectrumChart" class="chart"></div></div>
         <div class="panel"><div class="panel-title"><h2>实时 SINR</h2></div><div id="sinrChart" class="chart"></div></div>
       </div>
     </section>

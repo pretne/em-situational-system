@@ -1,10 +1,10 @@
-﻿"""FastAPI application entry point."""
+"""FastAPI application entry point."""
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import router
+from app.api.routes import compat_router, router
 from app.config import settings
 from app.db import RedisStateStore, init_database
 from app.services.scenario_manager import sim_manager
@@ -23,6 +23,7 @@ app.add_middleware(
 )
 
 app.include_router(router)
+app.include_router(compat_router)
 
 static_dir = settings.static_dir
 if static_dir.exists():
@@ -67,5 +68,3 @@ def startup():
                 sim_manager.step()
         except Exception:
             pass
-
-
