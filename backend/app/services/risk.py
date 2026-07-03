@@ -1,4 +1,4 @@
-"""Risk assessment and alerting engine."""
+﻿"""Risk assessment and alerting engine."""
 
 from __future__ import annotations
 
@@ -68,11 +68,19 @@ class RiskEngine:
         return alerts
 
     def _trace(self, link: LinkState, snap: SituationalSnapshot) -> AlertTrace:
-        jammer_ids = [j["id"] for j in snap.jammers]
+        active_ids = [item.get("id") for item in link.active_jammers if item.get("id")]
+        jammer_ids = active_ids or [j["id"] for j in snap.jammers]
         explained = explain_link_degradation(link.sinr_db, jammer_ids)
         rules = ["sinr_risk_classification"] + explained.get("rules_applied", [])
         if link.interference_power_dbm > -80:
             rules.append("high_interference_detected")
+        if link.active_jammers:
+            top = sorted(link.active_jammers, key=lambda item: item.get("rx_power_dbm", -999), reverse=True)[0]
+            rules.append(f"dominant_jammer:{top.get('id')}:{top.get('mode', '-')}")
+        if link.physical_consistency and not link.physical_consistency.get("passed", True):
+            rules.extend(f"physical_consistency:{item}" for item in link.physical_consistency.get("violations", [])[:3])
+        if link.availability.get("state") in {"degraded", "outage"}:
+            rules.append(f"availability:{link.availability.get('state')}")
         if link.sinr_db < 0:
             rules.append("link_unavailable_threshold")
         return AlertTrace(
@@ -108,3 +116,4 @@ class RiskEngine:
     def _freq_summary(links):
         freqs = [l.center_freq_hz for l in links if l.visible and l.sinr_db < 10 and l.center_freq_hz]
         return {"high_risk_frequencies_hz": sorted(set(freqs))[:10]}
+

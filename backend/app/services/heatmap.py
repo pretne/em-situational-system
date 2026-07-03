@@ -15,14 +15,19 @@ def build_situation_heatmap(snapshot: SituationalSnapshot, spectrum_resources: d
         score = max(0.0, min(100.0, (15.0 - link.sinr_db) * 6.0))
         if score <= 0:
             continue
+        dominant = (link.active_jammers or [{}])[0]
         cells.append({
             "id": link.link_id,
             "region": "ground-space" if link.link_type.value == "sgl" else "inter-satellite",
             "risk_score": round(score, 2),
             "risk_level": link.risk_level.value,
             "center_freq_hz": link.center_freq_hz,
-            "dominant_jammer_id": (link.active_jammers or [{}])[0].get("id"),
+            "dominant_frequency_hz": link.center_freq_hz,
+            "dominant_jammer_id": dominant.get("id"),
+            "dominant_interference_mode": dominant.get("mode"),
             "sinr_db": round(link.sinr_db, 2),
+            "confidence": link.confidence,
+            "uncertainty": round(1.0 - link.confidence, 3),
         })
     cells = sorted(cells, key=lambda item: item["risk_score"], reverse=True)
     by_region: dict[str, dict[str, Any]] = {}
@@ -41,7 +46,10 @@ def build_situation_heatmap(snapshot: SituationalSnapshot, spectrum_resources: d
             "hotspot_count": len(cells),
             "max_risk": cells[0]["risk_score"] if cells else 0.0,
             "top_conflict_count": len(spectrum_resources.get("conflict_bins", [])),
+            "rem_method": "physics_constrained_radio_environment_map",
+            "dominant_interference_modes": sorted({cell.get("dominant_interference_mode") for cell in cells if cell.get("dominant_interference_mode")}),
         },
         "cells": cells[:160],
         "top_regions": top_regions,
     }
+

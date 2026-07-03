@@ -158,6 +158,7 @@ class JammerEngine:
             + 10 * math.log10(max(overlap, 0.02))
             + 10 * math.log10(activity_factor)
         )
+        lat, lon, alt = jammer_position_at(jammer, when)
         return {
             "id": jammer.id,
             "name": jammer.name,
@@ -167,9 +168,23 @@ class JammerEngine:
             "overlap": round(overlap, 3),
             "center_freq_hz": jammer.center_freq_hz,
             "bandwidth_hz": jammer.bandwidth_hz,
+            "effective_bandwidth_hz": eff_bw,
             "distance_km": round(dist_m / 1000.0, 3),
             "activity_factor": activity_factor,
             "service_degradation_db": self._service_degradation_db(jammer),
+            "standardized_parameters": {
+                "space_position": {"latitude": lat, "longitude": lon, "altitude_m": alt},
+                "motion_trajectory": jammer.trajectory,
+                "transmit_power_dbm": jammer.tx_power_dbm,
+                "working_frequency_hz": jammer.center_freq_hz,
+                "interference_bandwidth_hz": jammer.bandwidth_hz,
+                "effective_bandwidth_hz": eff_bw,
+                "antenna_gain_dbi": jammer.antenna_gain_dbi,
+                "antenna_pattern": jammer.antenna_pattern,
+                "polarization": jammer.polarization,
+                "active_time_window": jammer.active_time_window,
+                "spatial_action_radius_km": jammer.action_radius_km,
+            },
         }
 
     def total_interference_details(self, rx_ecef, link_freq_hz: float, link_bw_hz: float, when: datetime) -> tuple[float, list[dict]]:
@@ -199,4 +214,5 @@ class JammerEngine:
             return -999.0, []
         total_dbm = 10 * math.log10(linear_sum)
         return total_dbm, active_jammers
+
 

@@ -25,6 +25,18 @@ def _relation(left: tuple[float, float], right: tuple[float, float]) -> str:
     if overlap >= min(left[1] - left[0], right[1] - right[0]) * 0.8:
         return "co_channel"
     return "partial_overlap"
+def _conflict_type(relation: str, overlap: float, source_kind: str) -> str:
+    if relation == "co_channel":
+        return "co_channel"
+    if relation == "adjacent_channel":
+        return "adjacent_channel"
+    if relation == "partial_overlap" and overlap >= 0.5:
+        return "in_band_overlap"
+    if relation == "partial_overlap":
+        return "spectrum_conflict"
+    if source_kind == "link_jammer" and overlap > 0:
+        return "out_of_band_leakage"
+    return "spectrum_conflict"
 
 
 def _region_for_link(link: LinkState) -> str:
@@ -81,6 +93,7 @@ def build_spectrum_resource_model(snapshot: SituationalSnapshot, scenario: Scena
                 "left_link_id": left.link_id,
                 "right_link_id": right.link_id,
                 "relation": relation,
+                "conflict_type": _conflict_type(relation, overlap, "link_link"),
                 "overlap": round(overlap, 3),
                 "risk_score": risk,
                 "freq_range_hz": [max(left_range[0], right_range[0]), min(left_range[1], right_range[1])],
@@ -102,6 +115,7 @@ def build_spectrum_resource_model(snapshot: SituationalSnapshot, scenario: Scena
                 "jammer_id": jammer.id,
                 "jammer_mode": jammer.jamming_style.value,
                 "relation": relation,
+                "conflict_type": _conflict_type(relation, overlap, "link_jammer"),
                 "overlap": round(overlap, 3),
                 "risk_score": risk,
                 "freq_range_hz": [max(link_range[0], jam_range[0]), min(link_range[1], jam_range[1])],
@@ -120,6 +134,7 @@ def build_spectrum_resource_model(snapshot: SituationalSnapshot, scenario: Scena
             "conflict_count": len(conflicts),
             "high_risk_conflict_count": sum(1 for item in conflicts if item["risk_score"] >= 60),
             "dominant_jammer_ids": list({item.get("jammer_id") for item in jammer_conflicts[:8] if item.get("jammer_id")}),
+            "conflict_types": sorted({item.get("conflict_type") for item in conflicts if item.get("conflict_type")}),
         },
         "allocations": allocations[:240],
         "conflicts": conflicts[:240],
@@ -145,7 +160,25 @@ def filter_spectrum_resources(model: dict[str, Any], link_type: str | None = Non
         if risk_min is not None and item.get("risk_score", 0) < risk_min:
             continue
         result.append(item)
+    filtered_conflicts = []
+    result_ids = {item.get("link_id") for item in result}
+    for conflict in model.get("conflicts", []):
+        link_ids = {conflict.get("link_id"), conflict.get("left_link_id"), conflict.get("right_link_id")} - {None}
+        if result_ids and not (link_ids & result_ids):
+            continue
+        if risk_min is not None and conflict.get("risk_score", 0) < risk_min:
+            continue
+        filtered_conflicts.append(conflict)
+
     filtered = dict(model)
     filtered["allocations"] = result
-    filtered["summary"] = {**model.get("summary", {}), "filtered_allocation_count": len(result)}
+    filtered["conflicts"] = filtered_conflicts
+    filtered["conflict_bins"] = filtered_conflicts[:32]
+    filtered["summary"] = {
+        **model.get("summary", {}),
+        "filtered_allocation_count": len(result),
+        "filtered_conflict_count": len(filtered_conflicts),
+    }
     return filtered
+
+

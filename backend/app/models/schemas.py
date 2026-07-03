@@ -90,6 +90,10 @@ class JammerModel(BaseModel):
     center_freq_hz: float = 14e9
     bandwidth_hz: float = 50e6
     antenna_gain_dbi: float = 10
+    polarization: str = "unknown"
+    active_time_window: dict[str, Any] = Field(default_factory=dict)
+    action_radius_km: float | None = None
+    antenna_pattern: dict[str, Any] = Field(default_factory=dict)
     trajectory: list[dict[str, Any]] = Field(default_factory=list)
 
 
@@ -346,4 +350,5 @@ class ExperimentRun(BaseModel):
     exports: list[ExperimentExportPayload] = Field(default_factory=list)
     result_dir: str = ""
     errors: list[str] = Field(default_factory=list)
+
 

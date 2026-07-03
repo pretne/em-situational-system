@@ -1,4 +1,4 @@
-"""REST API routes."""
+﻿"""REST API routes."""
 
 from __future__ import annotations
 
@@ -102,10 +102,10 @@ def _inter_snapshot_payload(snapshot: dict, step_s: int | None = None) -> dict:
         "satellites": sim_manager.get_satellite_positions(),
         "links": links,
         "interference": snapshot.get("jammers", []),
-        "composite_interference": {
+        "composite_interference": snapshot.get("kpi", {}).get("composite_interference", {
             "source_count": len(snapshot.get("jammers", [])),
             "summary": "Aggregated from em situational jammer sources.",
-        },
+        }),
         "sinr": _sinr_records(snapshot),
         "risk": {"dimensions": risk_dimensions, "top_links": sorted(visible, key=lambda item: item.get("sinr_db", 999))[:10]},
         "spectrum": snapshot.get("spectrum_grid"),
@@ -331,6 +331,14 @@ def export_batch(start_sec: int = Query(default=0, ge=0), end_sec: int = Query(d
         raise HTTPException(400, str(exc))
 
 
+@router.get("/export/report")
+def export_report():
+    try:
+        return sim_manager.report_export()
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc))
+
+
 @router.get("/agent/status")
 def get_agent_status():
     return agent_status()
@@ -510,7 +518,7 @@ def compat_get_interference():
     return {
         "simulation_time_s": _simulation_time_s(snapshot),
         "interference": snapshot.get("jammers", []),
-        "composite_interference": {"source_count": len(snapshot.get("jammers", []))},
+        "composite_interference": snapshot.get("kpi", {}).get("composite_interference", {"source_count": len(snapshot.get("jammers", []))}),
     }
 
 
@@ -523,7 +531,7 @@ def compat_get_interference_model():
         "standards": refs.get("interference_standards", {}),
         "source_count": len(snapshot.get("jammers", [])),
         "interference": snapshot.get("jammers", []),
-        "composite_interference": {"source_count": len(snapshot.get("jammers", []))},
+        "composite_interference": snapshot.get("kpi", {}).get("composite_interference", {"source_count": len(snapshot.get("jammers", []))}),
         "capabilities": sim_manager.capabilities(),
     }
 
@@ -765,6 +773,11 @@ def compat_export_batch(
     return sim_manager.batch_export(start_sec=start_s, end_sec=end_s, step_sec=step_s)
 
 
+@compat_router.get("/export/report")
+def compat_export_report():
+    return sim_manager.report_export()
+
+
 @compat_router.get("/agent/status")
 def compat_agent_status():
     return agent_status()
@@ -777,3 +790,4 @@ def compat_agent_chat(payload: dict = Body(default={})):
         include_context=bool(payload.get("include_context", True)),
         history=payload.get("history") or [],
     ))
+

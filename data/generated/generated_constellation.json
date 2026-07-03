@@ -61,6 +61,10 @@
       "center_freq_hz": 14000000000.0,
       "bandwidth_hz": 50000000.0,
       "antenna_gain_dbi": 12.0,
+      "polarization": "unknown",
+      "active_time_window": {},
+      "action_radius_km": null,
+      "antenna_pattern": {},
       "trajectory": []
     },
     {
@@ -75,6 +79,10 @@
       "center_freq_hz": 13500000000.0,
       "bandwidth_hz": 500000000.0,
       "antenna_gain_dbi": 10.0,
+      "polarization": "unknown",
+      "active_time_window": {},
+      "action_radius_km": null,
+      "antenna_pattern": {},
       "trajectory": []
     },
     {
@@ -89,6 +97,10 @@
       "center_freq_hz": 14000000000.0,
       "bandwidth_hz": 20000000.0,
       "antenna_gain_dbi": 8.0,
+      "polarization": "unknown",
+      "active_time_window": {},
+      "action_radius_km": null,
+      "antenna_pattern": {},
       "trajectory": []
     },
     {
@@ -103,6 +115,10 @@
       "center_freq_hz": 26000000000.0,
       "bandwidth_hz": 1000000000.0,
       "antenna_gain_dbi": 15.0,
+      "polarization": "unknown",
+      "active_time_window": {},
+      "action_radius_km": null,
+      "antenna_pattern": {},
       "trajectory": []
     },
     {
@@ -117,6 +133,10 @@
       "center_freq_hz": 14000000000.0,
       "bandwidth_hz": 100000000.0,
       "antenna_gain_dbi": 0.0,
+      "polarization": "unknown",
+      "active_time_window": {},
+      "action_radius_km": null,
+      "antenna_pattern": {},
       "trajectory": []
     }
   ],

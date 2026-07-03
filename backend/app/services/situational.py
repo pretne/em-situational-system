@@ -1,4 +1,4 @@
-"""Electromagnetic situational awareness generation."""
+﻿"""Electromagnetic situational awareness generation."""
 
 from __future__ import annotations
 
@@ -77,10 +77,45 @@ class SituationalEngine:
         links = self._build_links(when)
         simulated_grid = self._build_spectrum_grid(links, when)
         grid = self.real_observations.spectrum_grid(when, simulated_grid)
-        jammer_info = [
-            {"id": j.id, "name": j.name, "style": j.jamming_style.value, "type": j.source_type.value}
-            for j in self.scenario.jammers
-        ]
+        jammer_info = []
+        for jammer in self.scenario.jammers:
+            lat, lon, alt = jammer.latitude, jammer.longitude, jammer.altitude_m
+            if jammer.trajectory:
+                try:
+                    from app.services.jammer import jammer_position_at
+                    lat, lon, alt = jammer_position_at(jammer, when)
+                except Exception:
+                    pass
+            jammer_info.append({
+                "id": jammer.id,
+                "name": jammer.name,
+                "style": jammer.jamming_style.value,
+                "mode": jammer.jamming_style.value,
+                "type": jammer.source_type.value,
+                "source_type": jammer.source_type.value,
+                "tx_power_dbm": jammer.tx_power_dbm,
+                "center_freq_hz": jammer.center_freq_hz,
+                "bandwidth_hz": jammer.bandwidth_hz,
+                "antenna_gain_dbi": jammer.antenna_gain_dbi,
+                "polarization": jammer.polarization,
+                "active_time_window": jammer.active_time_window,
+                "action_radius_km": jammer.action_radius_km,
+                "antenna_pattern": jammer.antenna_pattern,
+                "trajectory": jammer.trajectory,
+                "position": {"latitude": lat, "longitude": lon, "altitude_m": alt},
+                "standardized_parameters": {
+                    "space_position": {"latitude": lat, "longitude": lon, "altitude_m": alt},
+                    "motion_trajectory": jammer.trajectory,
+                    "transmit_power_dbm": jammer.tx_power_dbm,
+                    "working_frequency_hz": jammer.center_freq_hz,
+                    "interference_bandwidth_hz": jammer.bandwidth_hz,
+                    "antenna_gain_dbi": jammer.antenna_gain_dbi,
+                    "antenna_pattern": jammer.antenna_pattern,
+                    "polarization": jammer.polarization,
+                    "active_time_window": jammer.active_time_window,
+                    "spatial_action_radius_km": jammer.action_radius_km,
+                },
+            })
         explanation = self._build_explanation(links, jammer_info)
         return SituationalSnapshot(
             timestamp=when,
@@ -126,3 +161,4 @@ class SituationalEngine:
             f"可能受到干扰源 [{jam_names}] 影响，建议重点关注 "
             f"{self.FREQ_START / 1e9:.0f}-{self.FREQ_END / 1e9:.0f}GHz 频段。"
         )
+
