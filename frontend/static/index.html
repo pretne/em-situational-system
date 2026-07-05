@@ -3,153 +3,61 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>电磁态势科研验证平台</title>
+  <title>&#30005;&#30913;&#24577;&#21183;&#31185;&#30740;&#39564;&#35777;&#24179;&#21488;</title>
   <script src="https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/Cesium.js"></script>
   <link href="https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
   <link href="css/styles.css" rel="stylesheet">
   <style>
-    .timeline-tools { display: grid; gap: 8px; margin-top: 8px; }
-    .timeline-tools .replay-row { margin: 0; }
-    .timeline-clock-row { display: flex; justify-content: space-between; gap: 10px; color: #94a3b8; font-size: 12px; }
-    .timeline-step-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
-    .timeline-step-row input { width: 86px; padding: 7px 8px; }
-    .spectrum-view-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-    .spectrum-view-actions button.active { color: #e5eefb; background: rgba(56, 189, 248, .14); border-color: rgba(125, 211, 252, .42); }
+:root{color-scheme:dark;font-family:Inter,"Microsoft YaHei","PingFang SC",system-ui,sans-serif;--bg:#04070b;--panel:rgba(8,18,28,.88);--line:rgba(72,154,198,.22);--line-strong:rgba(25,201,255,.44);--muted:#7fa6bd;--text:#e7f6ff;--cyan:#19c9ff;--green:#25d77b;--orange:#ff9f1c;--red:#ff3b30;--shadow:0 14px 36px rgba(0,0,0,.3)}*{box-sizing:border-box}body{margin:0;min-width:1180px;height:100vh;overflow:hidden;color:var(--text);background:radial-gradient(circle at 50% 0%,rgba(25,201,255,.16),transparent 30%),radial-gradient(circle at 12% 32%,rgba(25,201,255,.08),transparent 26%),radial-gradient(circle at 88% 58%,rgba(255,59,48,.08),transparent 25%),linear-gradient(135deg,#030508 0%,#071016 50%,#05070a 100%)}button,input,select,textarea{font:inherit}button{border:1px solid rgba(77,164,216,.2);border-radius:6px;min-height:30px;padding:0 10px;color:#c5e8ff;background:rgba(13,29,42,.88);cursor:pointer;white-space:nowrap;transition:border-color .18s ease,background .18s ease,transform .18s ease}button:hover,button.active,button.primary{color:#fff;border-color:rgba(25,201,255,.62);background:rgba(25,201,255,.15)}button:active{transform:translateY(1px)}button:disabled{opacity:.48;cursor:not-allowed}.app-shell{display:grid;grid-template-columns:120px minmax(1060px,1fr);height:100vh;overflow:hidden}.sidebar{border-right:1px solid rgba(63,138,180,.18);background:linear-gradient(180deg,rgba(8,24,38,.94),rgba(3,9,15,.96)),radial-gradient(circle at 50% 0%,rgba(25,201,255,.18),transparent 40%);padding:10px 7px}.sidebar__mark{display:grid;place-items:center;height:42px;color:var(--cyan);font-weight:900;letter-spacing:0;filter:drop-shadow(0 0 16px rgba(25,201,255,.55))}.sidebar__nav{display:grid;gap:6px;margin-top:10px}.nav-button{display:grid;grid-template-columns:22px 1fr;align-items:center;min-height:38px;padding:0 9px;border-radius:6px;background:transparent;color:#9fbdd1;text-align:left;border:1px solid transparent}.nav-button span:last-child{font-size:12px;white-space:nowrap}.nav-icon{display:grid;place-items:center;width:18px;height:18px;border-radius:5px;color:#06121c;background:rgba(25,201,255,.78);font-size:10px;font-weight:800}.nav-button.active,.nav-button:hover{color:#f4fbff;background:rgba(25,201,255,.14);border-color:rgba(25,201,255,.22);box-shadow:inset 3px 0 0 var(--cyan)}.command-main{display:grid;grid-template-columns:1fr;grid-template-rows:74px minmax(0,1fr);height:100vh;min-height:0;overflow:hidden}.topbar{position:static;top:auto;z-index:auto;display:grid;grid-template-columns:minmax(300px,.52fr) minmax(520px,1fr) max-content;align-items:center;gap:10px;height:74px;padding:8px 12px;overflow:hidden;border-bottom:1px solid rgba(63,138,180,.2);background:rgba(5,13,20,.92)}.brand{display:flex;align-items:center;gap:14px;min-width:0}.brand__crest{display:grid;place-items:center;width:38px;height:38px;border:1px solid rgba(25,201,255,.35);border-radius:8px;color:var(--cyan);background:rgba(25,201,255,.12);font-size:12px;font-weight:900}h1{margin:0;font-size:17px;font-weight:800;letter-spacing:0;white-space:nowrap}.brand p{display:none;margin:3px 0 0;color:#8eaac0;font-size:10px;white-space:nowrap}.brand{overflow:visible}.brand h1{overflow:visible;text-overflow:clip}.topbar__kpis{min-width:0}.kpi span{white-space:nowrap}.system-tools{flex-wrap:nowrap}.right-chart-stack{display:grid;gap:10px}.right-chart-stack .panel{padding:12px}.chart-grid .panel-title{margin-bottom:10px}.topbar__kpis{display:grid;grid-template-columns:repeat(4,minmax(136px,1fr));gap:8px}.kpi{position:relative;min-width:136px;min-height:52px;height:52px;padding:7px 9px;border:1px solid rgba(56,134,180,.18);border-radius:8px;background:rgba(12,29,44,.74);overflow:hidden}.kpi span{display:block;color:var(--muted);font-size:11px}.kpi strong{display:block;min-width:0;margin-top:4px;overflow:hidden;color:var(--cyan);font-size:12px;font-weight:800;line-height:1.22;text-overflow:ellipsis;white-space:normal;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.kpi--green strong{color:var(--green)}.kpi--orange strong{color:var(--orange)}.system-tools{display:flex;align-items:center;justify-content:flex-end;gap:7px;min-width:max-content;overflow:visible}.system-tools button{min-width:72px;padding:0 10px}.system-pill{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:88px;max-width:88px;min-height:32px;padding:0 10px;overflow:hidden;border-radius:999px;color:var(--green);background:rgba(37,215,123,.12);font-size:12px;line-height:1.2;text-overflow:ellipsis;white-space:nowrap}.command-workspace{display:grid;grid-template-columns:minmax(560px,1fr) 430px;gap:8px;min-height:0;padding:8px;overflow:hidden}.center-column{display:grid;grid-template-rows:minmax(0,1fr) 84px;gap:8px;min-width:0;min-height:0}.right-column{min-width:0;min-height:0;overflow:auto}.globe-shell{position:relative;min-height:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:radial-gradient(circle at 48% 48%,rgba(25,201,255,.08),transparent 36%),#020407;box-shadow:var(--shadow)}.globe-shell:before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background-image:linear-gradient(rgba(255,255,255,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.03) 1px,transparent 1px);background-size:48px 48px;mask-image:radial-gradient(circle,transparent 0%,black 70%)}.globe-titlebar{position:absolute;z-index:2;left:14px;top:12px;display:flex;flex-wrap:wrap;gap:8px}.globe-titlebar span{display:inline-flex;align-items:center;min-height:30px;padding:0 10px;border:1px solid rgba(25,201,255,.22);border-radius:6px;color:#c9efff;background:rgba(5,14,23,.72);backdrop-filter:blur(8px);font-size:12px}#cesiumContainer{position:absolute;inset:0}.filter-strip{display:grid;grid-template-columns:130px minmax(0,1fr) 372px;align-items:center;gap:10px;min-height:84px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:linear-gradient(180deg,rgba(11,29,45,.94),rgba(5,14,23,.94))}.filter-strip__summary strong{display:block;color:#d9f6ff;font-size:12px}.filter-strip__summary span{color:var(--muted);font-size:10px}.timeline-tools{display:grid;gap:4px;min-width:0}.timeline-tools input{width:100%}.timeline__ticks{display:grid;grid-template-columns:repeat(5,1fr);color:#6f91a6;font-size:10px}.timeline__ticks span:nth-child(2),.timeline__ticks span:nth-child(3),.timeline__ticks span:nth-child(4){text-align:center}.timeline__ticks span:last-child{text-align:right}.timeline-actions{display:grid;grid-template-columns:repeat(4,minmax(54px,auto)) 64px;gap:6px}.timeline-actions input{height:30px;padding:0 7px}.page{display:none;min-height:0}.page.active{display:grid;gap:10px}.live-grid{display:grid;gap:10px}.panel{position:relative;min-width:220px;min-height:120px;padding:10px;border:1px solid var(--line);border-radius:8px;background:linear-gradient(180deg,rgba(11,29,45,.92),rgba(5,14,23,.9)),radial-gradient(circle at 80% 0%,rgba(25,201,255,.1),transparent 42%);box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.04);resize:both;overflow:auto}.panel-title{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:22px;margin-bottom:8px;color:#bcefff}.panel-title h2{margin:0;font-size:14px;line-height:1.2;text-shadow:0 0 12px rgba(25,201,255,.28)}.globe-inspector{max-height:320px;overflow:auto}.live-explanation{margin-top:10px;line-height:1.55}.subtle,.empty{color:var(--muted);font-size:12px}.empty{padding:8px 0}.note-list{display:grid;gap:8px;color:var(--muted);font-size:12px}.info-row{display:flex;justify-content:space-between;gap:10px;padding:4px 0}.mini-title{margin:10px 0 6px;color:var(--muted);font-size:12px}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}label{display:flex;flex-direction:column;gap:6px;color:#a9c5d8;font-size:12px}input,textarea,select{width:100%;min-width:0;border:1px solid rgba(80,156,204,.24);border-radius:6px;background:rgba(4,12,19,.9);color:var(--text);padding:8px 10px;outline:none}input[type=number],input[type=text],select{height:30px;padding:0 8px}input[type=range]{accent-color:var(--cyan);padding:0}textarea{min-height:74px;resize:vertical;line-height:1.45}input:focus,textarea:focus,select:focus{border-color:rgba(25,201,255,.62)}.field-caption{margin:12px 0 8px;color:var(--muted);font-size:12px}.checkbox-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.checkbox-item{flex-direction:row;align-items:center;gap:8px;min-height:32px;padding:0 9px;border:1px solid rgba(80,156,204,.18);border-radius:6px;background:rgba(9,24,37,.72);color:var(--text)}.checkbox-item input{width:auto;margin:0}.button-row,.pill-row{display:flex;flex-wrap:wrap;gap:7px}.block-actions,.panel-output,.notes-field{margin-top:10px}.list{display:grid;gap:8px}.paged-list{min-height:120px;align-content:start}.list-item{border:1px solid rgba(80,156,204,.16);border-radius:7px;padding:9px;background:rgba(9,24,37,.72);cursor:pointer}.list-item:hover{border-color:rgba(25,201,255,.44)}.list-item.active{border-color:rgba(25,201,255,.65);background:rgba(25,201,255,.12)}.list-meta{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:12px}.link-row{margin-top:6px;padding:7px 8px;border:1px solid rgba(80,156,204,.16);border-radius:6px;background:rgba(9,24,37,.72);cursor:pointer}.link-row:hover{border-color:rgba(25,201,255,.5)}.link-row.active{border-color:rgba(255,159,28,.84);background:rgba(113,63,18,.22)}.pill{display:inline-flex;align-items:center;min-height:28px;padding:0 8px;border:1px solid rgba(25,201,255,.18);border-radius:999px;background:rgba(25,201,255,.08);color:#bdeeff;font-size:12px}.alert-item{border-left:3px solid var(--red);border-radius:6px;padding:8px 10px;background:rgba(255,59,48,.09);color:#ffd2cc;font-size:12px}.risk-normal{color:var(--green)}.risk-low{color:#60a5fa}.risk-moderate{color:var(--orange)}.risk-severe,.risk-unavailable{color:var(--red)}.split-layout,.grid-2,.grid-3,.grid-4{display:grid;gap:10px}.split-layout{grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr)}.grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-3{grid-template-columns:repeat(3,minmax(0,1fr))}.grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.stat{min-height:64px;padding:10px;border:1px solid rgba(80,156,204,.18);border-radius:8px;background:rgba(9,24,37,.8)}.stat-label{color:var(--muted);font-size:11px}.stat-value{margin-top:7px;color:#e8f9ff;font-size:18px;font-weight:800}.bottom-grid{display:grid;grid-template-columns:1.08fr 1.34fr 1.08fr;gap:8px;min-height:0}.chart-grid .panel{min-height:0}.chart{width:100%;height:250px;min-width:0}.right-chart-stack .panel{min-height:290px}.right-chart-stack .chart{height:calc(100% - 38px);min-height:210px}.chart-large{height:250px}.panel::-webkit-resizer{background:linear-gradient(135deg,transparent 0 42%,rgba(25,201,255,.28) 42% 55%,transparent 55% 68%,rgba(188,239,255,.55) 68% 80%,transparent 80%)}.spectrum-view-actions{display:grid;grid-template-columns:repeat(4,minmax(40px,1fr));gap:5px}.spectrum-view-actions button{min-height:24px;padding:0 7px;color:#9fc7dd;background:rgba(25,201,255,.07);border-color:rgba(25,201,255,.16);font-size:11px}.spectrum-view-actions button.active,.spectrum-view-actions button:hover{color:#fff;background:rgba(25,201,255,.18);border-color:rgba(25,201,255,.42)}.table-wrap{max-height:240px;overflow:auto;border:1px solid rgba(80,156,204,.14);border-radius:7px;background:rgba(3,12,20,.5)}table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:8px 10px;border-bottom:1px solid rgba(80,156,204,.12);color:#cde7f7;text-align:left;white-space:nowrap}th{position:sticky;top:0;background:#071522;color:var(--muted)}.badge{display:inline-block;min-width:68px;padding:3px 8px;border-radius:999px;border:1px solid var(--line);font-size:11px;text-align:center}.status-created{color:var(--muted)}.status-running{color:var(--orange)}.status-completed{color:var(--green)}.status-failed{color:var(--red)}.replay-row{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center;margin-bottom:10px}.pager{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;color:var(--muted);font-size:12px}.pager-controls{display:flex;gap:6px}.pager button{min-width:32px;padding:0 9px}.pager button.active{border-color:var(--line-strong);color:var(--text);background:rgba(25,201,255,.14)}.agent-card textarea{min-height:88px}@media(max-width:1320px){body{min-width:1040px}.app-shell{grid-template-columns:104px minmax(936px,1fr)}.topbar{grid-template-columns:220px minmax(360px,1fr) max-content}.command-workspace{grid-template-columns:minmax(520px,1fr) 400px}.brand p{display:none}.system-tools button{padding:0 8px}.filter-strip{grid-template-columns:120px minmax(0,1fr)}.timeline-actions{grid-column:1/-1;grid-template-columns:repeat(4,minmax(54px,auto)) 70px}}@media(max-width:980px){body{min-width:0;height:auto;overflow:auto}.app-shell{display:block;height:auto;overflow:visible}.sidebar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;padding:8px;border-right:0;border-bottom:1px solid rgba(63,138,180,.2)}.sidebar__mark{width:44px;height:36px}.sidebar__nav{display:flex;gap:6px;margin-top:0;overflow-x:auto}.nav-button{min-width:104px}.command-main{display:block;height:auto;overflow:visible}.topbar{grid-template-columns:1fr;height:auto}.topbar__kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.system-tools{justify-content:flex-start;flex-wrap:wrap}.system-pill{max-width:none}.command-workspace{display:grid;grid-template-columns:1fr;height:auto;overflow:visible}.center-column{grid-template-rows:560px auto}.right-column{overflow:visible}.bottom-grid,.split-layout,.grid-2,.grid-3,.grid-4,.stats,.form-grid{grid-template-columns:1fr}.filter-strip{grid-template-columns:1fr}.timeline-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:640px){.topbar,.command-workspace{padding:8px}h1{font-size:15px;white-space:normal}.brand{align-items:flex-start}.topbar__kpis{grid-template-columns:1fr}.center-column{grid-template-rows:460px auto}.checkbox-grid{grid-template-columns:1fr 1fr}.panel-title{align-items:flex-start;flex-direction:column}.spectrum-view-actions{grid-template-columns:repeat(2,minmax(0,1fr))}}
   </style>
 </head>
 <body>
-  <header>
-    <div>
-      <h1>电磁态势科研验证平台</h1>
-      <div class="subtle">实验编排、批量评测、结果回放与三维解释</div>
-    </div>
-    <div>
-      <div class="button-row header-actions">
-        <button onclick="setScenarioMode('simulation')">仿真数据</button>
-        <button onclick="setScenarioMode('online')">在线真实数据</button>
-        <button onclick="refreshLiveView({realtime:true,refreshSources:true})">刷新态势</button>
-        <button onclick="stepLive()">仿真步进</button>
-        <button onclick="runLivePrediction()">即时预测</button>
-        <button onclick="runLiveCompletion()">即时补全</button>
-      </div>
-      <div id="modeStatus" class="subtle mode-status">数据模式: 加载中</div>
-    </div>
-  </header>
-  <nav class="page-tabs" aria-label="主导航">
-    <button class="tab-button active" data-page="live">实时态势</button>
-    <button class="tab-button" data-page="experiment">实验评测</button>
-    <button class="tab-button" data-page="analysis">分析工具</button>
-    <button class="tab-button" data-page="charts">图表监测</button>
-  </nav>
-  <main>
-    <section class="global-globe">
-      <div class="global-globe-layout">
-        <div class="globe-wrap">
-          <div id="cesiumContainer"></div>
-        </div>
-        <div class="panel globe-inspector">
-          <div class="panel-title"><h2>三维态势视图</h2></div>
-          <div id="selectedInfo" class="empty">点击卫星节点查看位置与速度。</div>
-          <div id="liveExplanation" class="subtle live-explanation">等待态势数据。</div>
-        </div>
-      </div>
-    </section>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="main navigation">
+      <div class="sidebar__mark">EM</div>
+      <nav class="sidebar__nav">
+        <button class="tab-button nav-button active" data-page="live"><span class="nav-icon">S</span><span>&#23454;&#26102;&#24577;&#21183;</span></button>
+        <button class="tab-button nav-button" data-page="experiment"><span class="nav-icon">E</span><span>&#23454;&#39564;&#35780;&#27979;</span></button>
+        <button class="tab-button nav-button" data-page="analysis"><span class="nav-icon">A</span><span>&#20998;&#26512;&#24037;&#20855;</span></button>
+        <button class="tab-button nav-button" data-page="charts"><span class="nav-icon">C</span><span>&#22270;&#34920;&#30417;&#27979;</span></button>
+      </nav>
+    </aside>
 
-    <div class="page-stack">
-    <section class="workspace page active" id="page-live">
-      <div class="grid-4">
-        <div class="panel">
-          <div class="panel-title"><h2>当前链路与告警</h2></div>
-          <div class="note-list">
-            <div><span>场景</span> <span id="liveScenarioName">-</span></div>
-            <div><span>时刻</span> <span id="liveTimestamp">-</span></div>
-            <div><span>可见链路</span> <span id="liveVisibleLinks">-</span></div>
-            <div><span>高风险链路</span> <span id="liveHighRisk">-</span></div>
-          </div>
-          <div class="field-caption">态势时间控制</div>
-          <div class="timeline-tools">
-            <div class="timeline-clock-row"><span id="timelineClock">00:00:00</span><span id="timelineStatus">实时刷新</span></div>
-            <div class="replay-row"><input id="timelineRange" type="range" min="0" max="86400" step="60" value="0" oninput="previewTimeline(this.value)" onchange="commitTimeline(this.value)"></div>
-            <div class="timeline-step-row"><div class="button-row"><button onclick="jumpTimeline(-1)">后退</button><button id="timelinePlayButton" onclick="toggleTimelinePlay()">暂停</button><button onclick="jumpTimeline(1)">前进</button><button onclick="exportSituationJson()">导出快照</button></div><input id="timelineStep" type="number" min="1" max="3600" value="60" title="步长秒"></div>
-          </div>
-          <div class="field-caption">当前数据源</div>
-          <div id="liveDataSources" class="pill-row"></div>
-          <div class="field-caption">实时告警</div>
-          <div id="alertsList" class="list"></div>
+    <main class="command-main">
+      <header class="topbar">
+        <div class="brand"><div class="brand__crest">EM</div><div><h1>&#30005;&#30913;&#24577;&#21183;&#31185;&#30740;&#39564;&#35777;&#24179;&#21488;</h1><p>Experiment orchestration, live situation, prediction and 3D interpretation</p></div></div>
+        <div class="topbar__kpis" aria-label="situation summary">
+          <div class="kpi"><span>&#22330;&#26223;</span><strong id="liveScenarioName">-</strong></div>
+          <div class="kpi kpi--green"><span>&#21487;&#35265;&#38142;&#36335;</span><strong id="liveVisibleLinks">-</strong></div>
+          <div class="kpi kpi--orange"><span>&#39640;&#39118;&#38505;&#38142;&#36335;</span><strong id="liveHighRisk">-</strong></div>
+          <div class="kpi"><span>&#26102;&#21051;</span><strong id="liveTimestamp">-</strong></div>
         </div>
-        <div class="panel"><div class="panel-title"><h2>频谱资源</h2><button onclick="refreshEnhancementPanels()">刷新</button></div><div id="spectrumResourcePanel" class="note-list"><div class="empty">等待态势数据。</div></div></div>
-        <div class="panel"><div class="panel-title"><h2>风险热力</h2></div><div id="heatmapPanel" class="note-list"><div class="empty">等待态势数据。</div></div></div>
-        <div class="panel"><div class="panel-title"><h2>AI Agent</h2><div class="button-row"><button onclick="refreshAgentStatus()">状态</button><button onclick="askAgent()">提问</button></div></div><textarea id="agentQuestion" placeholder="为什么当前链路风险升高？">为什么当前链路风险升高？</textarea><div id="agentAnswer" class="note-list panel-output"><div class="empty">等待提问。</div></div></div>
-      </div>
-    </section>
+        <div class="system-tools"><span id="modeStatus" class="system-pill">&#25968;&#25454;&#27169;&#24335;: &#21152;&#36733;&#20013;</span><button onclick="setScenarioMode('simulation')">&#20223;&#30495;&#27169;&#24335;</button><button onclick="setScenarioMode('online')">&#22312;&#32447;&#27169;&#24335;</button><button onclick="refreshLiveView({realtime:true,refreshSources:true})">&#21047;&#26032;&#24577;&#21183;</button><button onclick="stepLive()">&#20223;&#30495;&#27493;&#36827;</button><button onclick="runLivePrediction()">&#21363;&#26102;&#39044;&#27979;</button><button onclick="runLiveCompletion()">&#21363;&#26102;&#34917;&#20840;</button></div>
+      </header>
 
-    <section class="workspace page" id="page-experiment">
-      <div class="split-layout">
-        <div class="panel">
-          <div class="panel-title"><h2>实验配置</h2></div>
-          <div class="form-grid">
-            <label>场景文件<input id="scenarioPaths" value="tle_online_v0.json,real_data_demo_v0.json"></label>
-            <label>观测率<input id="observationRates" value="0.25,0.4"></label>
-            <label>预测时域(秒)<input id="predictionHorizons" value="60,300"></label>
-            <label>仿真步数<input id="simulationSteps" type="number" min="1" max="240" value="12"></label>
-            <label>步进间隔(秒)<input id="stepDeltaSec" type="number" min="1" max="600" value="5"></label>
-            <label>导出格式<input id="exportFormats" value="json,csv"></label>
-          </div>
-          <div class="field-caption">补全方法</div>
-          <div class="checkbox-grid">
-            <label class="checkbox-item"><input type="checkbox" value="kriging" checked>kriging</label>
-            <label class="checkbox-item"><input type="checkbox" value="idw" checked>idw</label>
-            <label class="checkbox-item"><input type="checkbox" value="knn" checked>knn</label>
-            <label class="checkbox-item"><input type="checkbox" value="mae" checked>mae</label>
-          </div>
-          <label class="notes-field">备注<textarea id="experimentNotes">科研验证基线批量实验</textarea></label>
-          <div class="button-row block-actions">
-            <button class="primary" onclick="createAndRunExperiment()">创建并运行</button>
-            <button onclick="loadExperiments()">刷新列表</button>
-          </div>
+      <section class="command-workspace">
+        <div class="center-column">
+          <section class="globe-shell" aria-label="3D situation view"><div class="globe-titlebar"><span>&#19977;&#32500;&#24577;&#21183;&#35270;&#22270;</span><span id="timelineClock">00:00:00</span><span id="timelineStatus">&#23454;&#26102;&#21047;&#26032;</span></div><div id="cesiumContainer"></div></section>
+
+          <section class="filter-strip" aria-label="timeline controls"><div class="filter-strip__summary"><strong>&#24577;&#21183;&#26102;&#38388;&#25511;&#21046;</strong><span>&#25302;&#21160;&#26102;&#38388;&#36724;&#26597;&#30475;&#24555;&#29031;</span></div><div class="timeline-tools"><input id="timelineRange" type="range" min="0" max="86400" step="60" value="0" oninput="previewTimeline(this.value)" onchange="commitTimeline(this.value)"><div class="timeline__ticks"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></div><div class="timeline-actions"><button onclick="jumpTimeline(-1)">&#21518;&#36864;</button><button id="timelinePlayButton" onclick="toggleTimelinePlay()">&#26242;&#20572;</button><button onclick="jumpTimeline(1)">&#21069;&#36827;</button><button onclick="exportSituationJson()">&#23548;&#20986;</button><input id="timelineStep" type="number" min="1" max="3600" value="60" title="step seconds"></div></section>
+
         </div>
-        <div class="panel">
-          <div class="panel-title">
-            <h2>实验列表</h2>
-            <div class="button-row">
-              <button onclick="deleteCurrentExperiment()">删除当前</button>
-              <button onclick="clearAllExperiments()">清空全部</button>
-            </div>
-          </div>
-          <div id="experimentList" class="list paged-list"></div>
-          <div class="pager" id="experimentPager"></div>
+
+
+
+        <div class="right-column page-stack">
+          <section class="page active" id="page-live"><div class="live-grid"><div class="panel globe-inspector"><div class="panel-title"><h2>&#36873;&#20013;&#23545;&#35937;</h2></div><div id="selectedInfo" class="empty">&#28857;&#20987;&#21355;&#26143;&#33410;&#28857;&#26597;&#30475;&#20301;&#32622;&#12289;&#38142;&#36335;&#19982;&#39118;&#38505;&#12290;</div><div id="liveExplanation" class="subtle live-explanation">&#31561;&#24453;&#24577;&#21183;&#25968;&#25454;&#12290;</div></div><div class="panel"><div class="panel-title"><h2>&#25968;&#25454;&#28304;</h2></div><div id="liveDataSources" class="pill-row"></div></div><div class="panel"><div class="panel-title"><h2>&#23454;&#26102;&#21578;&#35686;</h2></div><div id="alertsList" class="list"></div></div><div class="panel"><div class="panel-title"><h2>&#39057;&#35889;&#36164;&#28304;</h2><button onclick="refreshEnhancementPanels()">&#21047;&#26032;</button></div><div id="spectrumResourcePanel" class="note-list"><div class="empty">&#31561;&#24453;&#24577;&#21183;&#25968;&#25454;&#12290;</div></div></div><div class="panel"><div class="panel-title"><h2>&#39118;&#38505;&#28909;&#21147;</h2></div><div id="heatmapPanel" class="note-list"><div class="empty">&#31561;&#24453;&#24577;&#21183;&#25968;&#25454;&#12290;</div></div></div><div class="panel agent-card"><div class="panel-title"><h2>AI Agent</h2><div class="button-row"><button onclick="refreshAgentStatus()">&#29366;&#24577;</button><button onclick="askAgent()">&#25552;&#38382;</button></div></div><textarea id="agentQuestion" placeholder="why risk rises">&#20026;&#20160;&#20040;&#24403;&#21069;&#38142;&#36335;&#39118;&#38505;&#21319;&#39640;&#65311;</textarea><div id="agentAnswer" class="note-list panel-output"><div class="empty">&#31561;&#24453;&#25552;&#38382;&#12290;</div></div></div></div></section>
+
+          <section class="page" id="page-experiment"><div class="split-layout"><div class="panel"><div class="panel-title"><h2>&#23454;&#39564;&#37197;&#32622;</h2></div><div class="form-grid"><label>Scenario files<input id="scenarioPaths" value="tle_online_v0.json,real_data_demo_v0.json"></label><label>Observation rates<input id="observationRates" value="0.25,0.4"></label><label>Prediction horizons<input id="predictionHorizons" value="60,300"></label><label>Simulation steps<input id="simulationSteps" type="number" min="1" max="240" value="12"></label><label>Step delta sec<input id="stepDeltaSec" type="number" min="1" max="600" value="5"></label><label>Export formats<input id="exportFormats" value="json,csv"></label></div><div class="field-caption">Completion methods</div><div class="checkbox-grid"><label class="checkbox-item"><input type="checkbox" value="kriging" checked>kriging</label><label class="checkbox-item"><input type="checkbox" value="idw" checked>idw</label><label class="checkbox-item"><input type="checkbox" value="knn" checked>knn</label><label class="checkbox-item"><input type="checkbox" value="mae" checked>mae</label></div><label class="notes-field">Notes<textarea id="experimentNotes">&#31185;&#30740;&#39564;&#35777;&#22522;&#32447;&#25209;&#37327;&#23454;&#39564;</textarea></label><div class="button-row block-actions"><button class="primary" onclick="createAndRunExperiment()">&#21019;&#24314;&#24182;&#36816;&#34892;</button><button onclick="loadExperiments()">&#21047;&#26032;&#21015;&#34920;</button></div></div><div class="panel"><div class="panel-title"><h2>&#23454;&#39564;&#21015;&#34920;</h2><div class="button-row"><button onclick="deleteCurrentExperiment()">&#21024;&#38500;&#24403;&#21069;</button><button onclick="clearAllExperiments()">&#28165;&#31354;&#20840;&#37096;</button></div></div><div id="experimentList" class="list paged-list"></div><div class="pager" id="experimentPager"></div></div></div><div class="panel"><div class="panel-title"><h2>&#23454;&#39564;&#25688;&#35201;</h2><div class="button-row"><button onclick="exportCurrentExperiment('json')">Export JSON</button><button onclick="exportCurrentExperiment('csv')">Export CSV</button></div></div><div id="summaryStats" class="stats"></div><div id="summaryText" class="empty">&#35831;&#36873;&#25321;&#23454;&#39564;&#12290;</div><div id="dataSources" class="pill-row panel-output"></div></div><div class="grid-2"><div class="panel"><div class="panel-title"><h2>&#31639;&#27861;&#23545;&#27604;</h2></div><div id="comparisonChart" class="chart chart-large"></div><div id="comparisonTable" class="table-wrap panel-output"></div></div><div class="panel"><div class="panel-title"><h2>&#23454;&#39564;&#22238;&#25918;</h2></div><div class="replay-row"><input id="replaySlider" type="range" min="0" max="0" value="0" oninput="renderReplayPoint()"><div id="replayIndex" class="subtle">0 / 0</div></div><div id="replayStats" class="note-list"></div><div id="caseList" class="list paged-list panel-output"></div><div class="pager" id="casePager"></div></div></div></section>
+
+          <section class="page" id="page-analysis"><div class="grid-3"><div class="panel"><div class="panel-title"><h2>&#26143;&#24231;&#19982;&#36712;&#36947;&#20837;&#21475;</h2><button onclick="generateConstellationFromUi()">&#29983;&#25104;</button></div><div class="form-grid"><label>Satellites<input id="genSatelliteCount" type="number" min="1" max="3000" value="50"></label><label>Planes<input id="genPlanes" type="number" min="1" max="120" value="5"></label><label>Altitude km<input id="genAltitude" type="number" min="160" max="2000" value="550"></label><label>Inclination deg<input id="genInclination" type="number" min="0" max="180" value="53"></label></div><div id="orbitCatalogPanel" class="note-list panel-output"><div class="empty">&#31561;&#24453;&#36712;&#36947;&#25968;&#25454;&#12290;</div></div><div class="button-row block-actions"><button onclick="refreshInterOpsPanels()">&#21047;&#26032;&#36712;&#36947;</button><button onclick="loadDemoOrbitElements()">&#21152;&#36733;&#36712;&#36947;&#26679;&#20363;</button></div></div><div class="panel"><div class="panel-title"><h2>&#20998;&#26512;&#33539;&#22260;</h2><button onclick="applyAnalysisScopeFromUi()">&#24212;&#29992;</button></div><div class="form-grid"><label>Region<select id="scopeRegion"><option value="global">global</option><option value="sgl">sgl</option><option value="isl">isl</option></select></label><label>Min GHz<input id="scopeFreqMin" value="" placeholder="12"></label><label>Max GHz<input id="scopeFreqMax" value="" placeholder="18"></label><label>Bounds<input id="scopeBounds" value="" placeholder="latMin,latMax,lonMin,lonMax"></label></div><div id="scopeResultPanel" class="note-list panel-output"><div class="empty">&#23578;&#26410;&#35774;&#32622;&#12290;</div></div></div><div class="panel"><div class="panel-title"><h2>&#21442;&#32771;&#19982;&#21453;&#39304;</h2><button onclick="submitFeedbackFromUi()">&#25552;&#20132;&#21453;&#39304;</button></div><textarea id="feedbackNotes" placeholder="review notes">&#24403;&#21069;&#24577;&#21183;&#26679;&#26412;&#24050;&#20154;&#24037;&#22797;&#26680;</textarea><div class="button-row block-actions"><button onclick="loadItuReferences()">ITU &#21442;&#32771;</button><button onclick="refreshFeedbackList()">&#21453;&#39304;&#21015;&#34920;</button></div><div id="referenceFeedbackPanel" class="note-list panel-output"><div class="empty">&#31561;&#24453;&#26597;&#35810;&#12290;</div></div></div></div></section>
+
+          <section class="page" id="page-charts"><div class="right-chart-stack chart-grid"><div class="panel"><div class="panel-title"><h2>&#36235;&#21183;&#26354;&#32447;</h2></div><div id="trendChart" class="chart"></div></div><div class="panel"><div class="panel-title"><h2>&#23454;&#26102;&#39057;&#35889;</h2><div class="spectrum-view-actions"><button class="active" data-spectrum-view="waterfall" onclick="setSpectrumView('waterfall')">&#28689;&#24067;</button><button data-spectrum-view="occupancy" onclick="setSpectrumView('occupancy')">&#21344;&#29992;</button><button data-spectrum-view="psd" onclick="setSpectrumView('psd')">PSD</button><button data-spectrum-view="conflict" onclick="setSpectrumView('conflict')">&#20914;&#31361;</button></div></div><div id="spectrumChart" class="chart"></div></div><div class="panel"><div class="panel-title"><h2>&#23454;&#26102; SINR</h2></div><div id="sinrChart" class="chart"></div></div></div></section>
         </div>
-      </div>
-      <div class="panel">
-        <div class="panel-title"><h2>实验摘要</h2><div class="button-row"><button onclick="exportCurrentExperiment('json')">导出 JSON</button><button onclick="exportCurrentExperiment('csv')">导出 CSV</button></div></div>
-        <div id="summaryStats" class="stats"></div>
-        <div id="summaryText" class="empty">请选择实验。</div>
-        <div id="dataSources" class="pill-row panel-output"></div>
-      </div>
-      <div class="grid-2">
-        <div class="panel"><div class="panel-title"><h2>算法对比</h2></div><div id="comparisonChart" class="chart"></div><div id="comparisonTable" class="table-wrap panel-output"></div></div>
-        <div class="panel"><div class="panel-title"><h2>实验回放</h2></div><div class="replay-row"><input id="replaySlider" type="range" min="0" max="0" value="0" oninput="renderReplayPoint()"><div id="replayIndex" class="subtle">0 / 0</div></div><div id="replayStats" class="note-list"></div><div id="caseList" class="list paged-list panel-output"></div><div class="pager" id="casePager"></div></div>
-      </div>
-    </section>
-
-    <section class="workspace page" id="page-analysis">
-      <div class="grid-3">
-        <div class="panel"><div class="panel-title"><h2>星座与轨道入口</h2><button onclick="generateConstellationFromUi()">生成</button></div><div class="form-grid"><label>卫星数<input id="genSatelliteCount" type="number" min="1" max="3000" value="50"></label><label>轨道面<input id="genPlanes" type="number" min="1" max="120" value="5"></label><label>高度 km<input id="genAltitude" type="number" min="160" max="2000" value="550"></label><label>倾角 deg<input id="genInclination" type="number" min="0" max="180" value="53"></label></div><div id="orbitCatalogPanel" class="note-list panel-output"><div class="empty">等待轨道数据。</div></div><div class="button-row block-actions"><button onclick="refreshInterOpsPanels()">刷新轨道</button><button onclick="loadDemoOrbitElements()">加载轨道样例</button></div></div>
-        <div class="panel"><div class="panel-title"><h2>分析范围</h2><button onclick="applyAnalysisScopeFromUi()">应用</button></div><div class="form-grid"><label>区域<select id="scopeRegion"><option value="global">global</option><option value="sgl">sgl</option><option value="isl">isl</option></select></label><label>最低频率 GHz<input id="scopeFreqMin" value="" placeholder="例如 12"></label><label>最高频率 GHz<input id="scopeFreqMax" value="" placeholder="例如 18"></label><label>经纬度框<input id="scopeBounds" value="" placeholder="latMin,latMax,lonMin,lonMax"></label></div><div id="scopeResultPanel" class="note-list panel-output"><div class="empty">尚未设置。</div></div></div>
-        <div class="panel"><div class="panel-title"><h2>参考与反馈</h2><button onclick="submitFeedbackFromUi()">提交反馈</button></div><textarea id="feedbackNotes" placeholder="记录人工判断或修正意见">当前态势样本已人工复核</textarea><div class="button-row block-actions"><button onclick="loadItuReferences()">ITU 参考</button><button onclick="refreshFeedbackList()">反馈列表</button></div><div id="referenceFeedbackPanel" class="note-list panel-output"><div class="empty">等待查询。</div></div></div>
-      </div>
-    </section>
-
-    <section class="workspace page" id="page-charts">
-      <div class="grid-3 chart-grid">
-        <div class="panel"><div class="panel-title"><h2>趋势曲线</h2></div><div id="trendChart" class="chart"></div></div>
-        <div class="panel"><div class="panel-title"><h2>实时频谱</h2><div class="spectrum-view-actions"><button class="active" data-spectrum-view="waterfall" onclick="setSpectrumView('waterfall')">瀑布</button><button data-spectrum-view="occupancy" onclick="setSpectrumView('occupancy')">占用</button><button data-spectrum-view="psd" onclick="setSpectrumView('psd')">PSD</button><button data-spectrum-view="conflict" onclick="setSpectrumView('conflict')">冲突</button></div></div><div id="spectrumChart" class="chart"></div></div>
-        <div class="panel"><div class="panel-title"><h2>实时 SINR</h2></div><div id="sinrChart" class="chart"></div></div>
-      </div>
-    </section>
-    </div>
-  </main>
+      </section>
+    </main>
+  </div>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

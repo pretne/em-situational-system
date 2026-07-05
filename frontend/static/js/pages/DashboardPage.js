@@ -103,7 +103,7 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
         if(entity.point){
           const selectedEndpoint=selectedLink&&(entity.satelliteId===selectedLink.source_id||entity.satelliteId===selectedLink.target_id);
           const s=(entity.satelliteId&&entity.satelliteId===state.selectedSatelliteId)||selectedEndpoint;
-          entity.point.pixelSize=s?14:(entity.surfacePoint?6:9);
+          entity.point.pixelSize=s?13:(entity.surfacePoint?4:7);
           entity.point.color=s?Cesium.Color.YELLOW:(entity.surfacePoint?Cesium.Color.fromCssColorString('#22c55e'):Cesium.Color.fromCssColorString('#f87171'));
         }
         if(entity.polyline&&entity.linkId){
@@ -126,9 +126,9 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
     function satCartesian(pos){return Cesium.Cartesian3.fromDegrees(pos.longitude,pos.latitude,Math.max(pos.altitude_m||0,350000))}
     function updateGlobe(positions){
       if(!state.viewer)return;state.viewer.entities.removeAll();state.satellitePositions.clear();
-      positions.slice(0,160).forEach(pos=>{if(pos.latitude==null||pos.longitude==null)return;state.satellitePositions.set(pos.entity_id,pos)});
-      visibleIslLinks().slice(0,140).forEach(link=>{const a=state.satellitePositions.get(link.source_id);const b=state.satellitePositions.get(link.target_id);if(!a||!b)return;const width=HIGH_RISK.includes(link.risk_level)?2.6:1.4;state.viewer.entities.add({linkId:link.link_id,sourceId:link.source_id,targetId:link.target_id,defaultWidth:width,polyline:{positions:[satCartesian(a),satCartesian(b)],width,material:Cesium.Color.fromCssColorString(riskColor(link.risk_level,.58)),clampToGround:false}})});
-      state.satellitePositions.forEach(pos=>{const sat=satCartesian(pos);const surface=Cesium.Cartesian3.fromDegrees(pos.longitude,pos.latitude,0);state.viewer.entities.add({position:sat,satelliteId:pos.entity_id,point:{pixelSize:9,color:Cesium.Color.fromCssColorString('#f87171'),outlineColor:Cesium.Color.WHITE,outlineWidth:1.5,disableDepthTestDistance:Number.POSITIVE_INFINITY}});state.viewer.entities.add({position:surface,satelliteId:pos.entity_id,surfacePoint:true,point:{pixelSize:6,color:Cesium.Color.fromCssColorString('#22c55e'),outlineColor:Cesium.Color.WHITE,outlineWidth:1}});state.viewer.entities.add({polyline:{positions:[surface,sat],width:1,material:Cesium.Color.fromCssColorString('rgba(96,165,250,0.22)')}})});
+      positions.slice(0,1200).forEach(pos=>{if(pos.latitude==null||pos.longitude==null)return;state.satellitePositions.set(pos.entity_id,pos)});
+      visibleIslLinks().slice(0,900).forEach(link=>{const a=state.satellitePositions.get(link.source_id);const b=state.satellitePositions.get(link.target_id);if(!a||!b)return;const width=HIGH_RISK.includes(link.risk_level)?2.6:1.4;state.viewer.entities.add({linkId:link.link_id,sourceId:link.source_id,targetId:link.target_id,defaultWidth:width,polyline:{positions:[satCartesian(a),satCartesian(b)],width,material:Cesium.Color.fromCssColorString(riskColor(link.risk_level,.58)),clampToGround:false}})});
+      state.satellitePositions.forEach(pos=>{const sat=satCartesian(pos);const surface=Cesium.Cartesian3.fromDegrees(pos.longitude,pos.latitude,0);state.viewer.entities.add({position:sat,satelliteId:pos.entity_id,point:{pixelSize:7,color:Cesium.Color.fromCssColorString('#f87171'),outlineColor:Cesium.Color.WHITE,outlineWidth:1.5,disableDepthTestDistance:Number.POSITIVE_INFINITY}});state.viewer.entities.add({position:surface,satelliteId:pos.entity_id,surfacePoint:true,point:{pixelSize:4,color:Cesium.Color.fromCssColorString('#22c55e'),outlineColor:Cesium.Color.WHITE,outlineWidth:1}});state.viewer.entities.add({polyline:{positions:[surface,sat],width:1,material:Cesium.Color.fromCssColorString('rgba(96,165,250,0.22)')}})});
       applySelectionStyle();renderSelectedInfo()
     }
     function renderExperimentList(){
@@ -206,12 +206,13 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
     async function exportSituationJson(){const payload=await api(`/snapshot?time_s=${Math.round(uiState.timeline.timeS)}&step_s=${timelineStep()}`);downloadJsonPayload(`em-situation-snapshot-${Date.now()}.json`,payload)}    function renderModeStatus(){
       const target=document.getElementById('modeStatus');
       const mode=state.scenarioMode;
-      if(!mode){target.textContent='数据模式: 未知';return}
-      const label=mode.mode==='online'?'在线真实数据':'仿真数据';
+      if(!target)return;
+      if(!mode){target.textContent='\u6570\u636e\u672a\u77e5';target.title='\u6570\u636e\u6a21\u5f0f: \u672a\u77e5';return}
+      const label=mode.mode==='online'?'\u5728\u7ebf\u6570\u636e':'\u4eff\u771f\u6570\u636e';
       const scenario=mode.scenario_name||mode.scenario_id||mode.scenario_path||'-';
-      target.textContent=`数据模式: ${label} | 场景: ${scenario}`
-    }
-    async function loadScenarioMode(){
+      target.textContent=label;
+      target.title=`\u6570\u636e\u6a21\u5f0f: ${label} | \u573a\u666f: ${scenario}`
+    }    async function loadScenarioMode(){
       try{state.scenarioMode=await api('/api/v1/scenario/mode');renderModeStatus()}catch(error){document.getElementById('modeStatus').textContent='数据模式: 获取失败'}
     }
     async function setScenarioMode(mode){
@@ -380,6 +381,13 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
       resetExperimentView('实验记录已全部清空。');
       await loadExperiments()
     }
+function initResizableLayout(){
+  const settle=()=>{resizeCharts();state.viewer?.resize?.();state.viewer?.scene?.requestRender?.()};
+  if('ResizeObserver' in window){
+    const panelObserver=new ResizeObserver(()=>settle());
+    document.querySelectorAll('.panel').forEach(item=>panelObserver.observe(item));
+  }
+}
 function exposeDashboardActions(){
   Object.assign(window,{
     setScenarioMode,
@@ -418,6 +426,7 @@ function exposeDashboardActions(){
 export function initDashboardPage(){
   exposeDashboardActions();
   initPageTabs();
+  initResizableLayout();
   document.addEventListener('click',event=>{const row=event.target.closest?.('.link-row[data-link-id]');if(!row)return;selectLink(row.dataset.linkId)});
   window.addEventListener('resize',resizeCharts);
   initViewer();
