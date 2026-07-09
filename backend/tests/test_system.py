@@ -46,6 +46,12 @@ def test_sparse_completion(manager):
     snap = manager.complete_situational(CompletionRequest(observation_rate=0.25))
     assert snap.spectrum_grid.completed
 
+    pc_snap = manager.complete_situational(CompletionRequest(observation_rate=0.25, method="pc_mae"))
+    assert pc_snap.spectrum_grid.completed
+    assert "pc_mae" in pc_snap.spectrum_grid.completion_method
+    assert pc_snap.spectrum_grid.constraint_pass_rate >= 0
+    assert isinstance(pc_snap.spectrum_grid.violations, list)
+
 
 def test_freq_overlap():
     assert freq_overlap(14e9, 100e6, 14e9, 100e6) == 100e6
@@ -57,9 +63,12 @@ def test_prediction(manager):
         manager.step()
     from app.models.schemas import PredictionRequest
 
-    pred = manager.predict(PredictionRequest(horizon_sec=60))
+    pred = manager.predict(PredictionRequest(horizon_sec=60, method="dynamic_graph_trend"))
     assert pred["horizon_sec"] == 60
     assert "link_predictions" in pred
+    assert pred["method_used"] in {"dynamic_graph_trend", "orbit_extrapolation+lstm_trend"}
+    assert "graph_features" in pred
+    assert "risk_transition" in pred
 
 
 def test_switch_data_mode(manager, monkeypatch, tmp_path):
@@ -338,6 +347,30 @@ def test_interference_style_orbit_and_reference_interfaces(manager, tmp_path, mo
     assert "situation_heatmap" in query
 
 
+
+def test_research_experiment_methods(tmp_path):
+    service = ExperimentService(storage_dir=tmp_path, enable_persistence=False)
+    run = service.create_experiment(ExperimentConfig(
+        name="research_methods",
+        scenario_paths=["demo_leo_v0.json"],
+        observation_rates=[0.25],
+        prediction_horizons_sec=[60],
+        completion_methods=["kriging", "pc_mae"],
+        prediction_method="dynamic_graph_trend",
+        simulation_steps=4,
+        export_formats=["json"],
+    ))
+    finished = service.run_experiment(run.experiment_id)
+    assert finished.completed_cases == 1
+    methods = {entry.completion_method for entry in finished.cases[0].comparison}
+    assert "pc_mae" in methods
+    row = next(entry for entry in finished.cases[0].comparison if entry.completion_method == "pc_mae")
+    assert row.metrics.constraint_pass_rate >= 0
+    assert row.metrics.prediction_mae_sinr_db >= 0
+    assert row.metrics.counterfactual_recommendation_effectiveness >= 0
+    assert "physics-constrained" in finished.summary.generated_summary
+
+
 def test_analysis_scope_filters_snapshot_links(manager):
     from app.models.schemas import AnalysisScopeRequest
 
@@ -584,6 +617,64 @@ def test_inter_function_depth_alignment_outputs(manager):
     assert "spectrum_conflict_summary" in report
     assert "jammer_impact_ranking" in report
 
+
+def test_cognitive_decision_support_layer(manager):
+    for _ in range(2):
+        manager.step()
+
+    explain = manager.cognitive_explain({})
+    assert explain["status"] == "ok"
+    assert explain["evidence_chain"]
+    assert explain["guardrails"]["no_direct_control"] is True
+    assert explain["knowledge"]
+
+    what_if = manager.cognitive_what_if({"frequency_shift_hz": 200e6, "jammer_power_delta_db": 6})
+    assert what_if["simulation_mode"] == "non_mutating_counterfactual"
+    assert "baseline" in what_if
+    assert "counterfactual" in what_if
+    assert "affected_links" in what_if["counterfactual"]
+    assert what_if["candidate_actions"]
+    assert "pareto_front" in what_if
+    assert what_if["candidate_actions"][0]["no_direct_control"] is True
+    assert what_if["guardrails"]["requires_external_confirmation"] is True
+
+    recommend = manager.cognitive_recommend({})
+    assert recommend["status"] == "ok"
+    assert recommend["recommendations"]
+    assert recommend["candidate_actions"]
+    assert recommend["pareto_front"]
+    assert recommend["guardrails"]["no_direct_control"] is True
+
+    capabilities = manager.capabilities()
+    assert "/cognitive/explain" in capabilities["apis"]
+    assert "/cognitive/what-if" in capabilities["cognitive"]["interfaces"]
+    assert "pc_mae" in capabilities["cognitive"]["research_methods"]
+
+
+def test_cognitive_http_routes(manager):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.services.scenario_manager import sim_manager
+
+    scenario_path = Path(__file__).resolve().parents[2] / "data" / "scenarios" / "demo_leo_v0.json"
+    sim_manager.load_scenario(scenario_path)
+    client = TestClient(app)
+
+    explain = client.post("/api/v1/cognitive/explain", json={})
+    assert explain.status_code == 200
+    assert explain.json()["evidence_chain"]
+
+    what_if = client.post("/api/v1/cognitive/what-if", json={"frequency_shift_hz": 200000000})
+    assert what_if.status_code == 200
+    assert "counterfactual" in what_if.json()
+
+    recommend = client.post("/api/v1/cognitive/recommend", json={})
+    assert recommend.status_code == 200
+    assert recommend.json()["recommendations"]
+
+    compat = client.post("/cognitive/explain", json={})
+    assert compat.status_code == 200
+    assert compat.json()["guardrails"]["no_direct_control"] is True
 def test_frontend_static_contracts_and_alignment_doc():
     import re
 
@@ -595,8 +686,8 @@ def test_frontend_static_contracts_and_alignment_doc():
     missing = sorted(name for name in onclick_functions if name not in exposed_block)
     assert not missing
 
-    assert "class=\"button-row header-actions\"" in index
-    assert "class=\"global-globe-layout\"" in index
+    assert "class=\"command-workspace\"" in index
+    assert "class=\"globe-shell\"" in index
     assert "class=\"panel globe-inspector\"" in index
     assert "id=\"page-live\"" in index
     assert "id=\"page-experiment\"" in index
@@ -605,6 +696,12 @@ def test_frontend_static_contracts_and_alignment_doc():
     assert "id=\"timelineRange\"" in index
     assert "data-spectrum-view=\"waterfall\"" in index
     assert "class=\"spectrum-view-actions\"" in index
+    assert "id=\"spectrumFilterLinkType\"" in index
+    assert "id=\"spectrumFilterRiskMin\"" in index
+    assert "onclick=\"applySpectrumResourceFilters()\"" in index
+    assert "onclick=\"exportBatchJson()\"" in index
+    assert "onclick=\"exportReportJson()\"" in index
+    assert "askAgentQuick" in index
     assert "moduleDrawer" not in index
     assert "module-drawer" not in index
     assert "mission-strip" not in index
@@ -613,11 +710,15 @@ def test_frontend_static_contracts_and_alignment_doc():
     assert "function renderSpectrumChart" in dashboard
     assert "function setSpectrumView" in dashboard
     assert "async function loadTimelineSnapshot" in dashboard
+    assert "function renderBudgetSummary" in dashboard
+    assert "function renderSpectrumResourcePanel" in dashboard
+    assert "function renderHeatmapPanel" in dashboard
+    assert "async function applySpectrumResourceFilters" in dashboard
+    assert "async function exportReportJson" in dashboard
     assert "function openModuleDrawer" not in dashboard
     assert "em-inter-snapshot" not in dashboard
 
     alignment = (root / "docs" / "EM_INTER_ALIGNMENT.md").read_text(encoding="utf-8")
-    for phrase in ["inter-compatible", "实时 24 小时时间轴", "频谱四视图", "原有前端 UI 风格", "不新增模块抽屉"]:
+    for phrase in ["inter-compatible", "实时 24 小时时间轴", "频谱四视图", "原有前端 UI 风格", "不新增模块抽屉", "链路预算", "频谱过滤", "风险溯源", "报告导出"]:
         assert phrase in alignment
-
 

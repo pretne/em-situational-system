@@ -1,4 +1,4 @@
-﻿"""REST API routes."""
+"""REST API routes."""
 
 from __future__ import annotations
 
@@ -318,6 +318,30 @@ def analysis_scope(req: AnalysisScopeRequest):
         raise HTTPException(400, str(exc))
 
 
+
+@router.post("/cognitive/explain")
+def cognitive_explain(payload: dict = Body(default={})):
+    try:
+        return sim_manager.cognitive_explain(payload)
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.post("/cognitive/what-if")
+def cognitive_what_if(payload: dict = Body(default={})):
+    try:
+        return sim_manager.cognitive_what_if(payload)
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.post("/cognitive/recommend")
+def cognitive_recommend(payload: dict = Body(default={})):
+    try:
+        return sim_manager.cognitive_recommend(payload)
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc))
+
 @router.get("/capabilities")
 def capabilities():
     return sim_manager.capabilities()
@@ -361,13 +385,14 @@ def downstream_payload():
 
 
 @router.get("/completion/compare")
-def completion_compare(observation_rate: float = 0.25):
+def completion_compare(observation_rate: float = 0.25, methods: str = "kriging,idw,knn,mae,pc_mae"):
     if not sim_manager.situational or not sim_manager.completion:
         raise HTTPException(400, "No scenario loaded")
     snap = sim_manager.get_snapshot()
     if not snap.spectrum_grid:
         raise HTTPException(400, "No spectrum grid")
-    return sim_manager.completion.benchmark_methods(snap.spectrum_grid, observation_rate=observation_rate)
+    method_tuple = tuple(item.strip() for item in methods.split(",") if item.strip())
+    return sim_manager.completion.benchmark_methods(snap.spectrum_grid, observation_rate=observation_rate, methods=method_tuple)
 
 
 @router.post("/experiments")
@@ -654,8 +679,13 @@ def compat_prediction_compare():
 def compat_sparse_completion(
     time_s: float | None = Query(default=None, ge=0),
     step_s: int | None = Query(default=None, ge=1, le=3600),
+    method: str = Query(default="auto"),
 ):
-    snapshot = sim_manager.query_view({"view": "snapshot", "time_s": time_s}) if time_s is not None else _snapshot_json(sparse=True)
+    if method and method != "auto":
+        completed = sim_manager.complete_situational(CompletionRequest(method=method)).model_dump(mode="json")
+        snapshot = completed
+    else:
+        snapshot = sim_manager.query_view({"view": "snapshot", "time_s": time_s}) if time_s is not None else _snapshot_json(sparse=True)
     return {
         "simulation_time_s": _simulation_time_s(snapshot),
         "time_axis": _time_axis(snapshot, step_s=step_s),
@@ -790,4 +820,20 @@ def compat_agent_chat(payload: dict = Body(default={})):
         include_context=bool(payload.get("include_context", True)),
         history=payload.get("history") or [],
     ))
+
+
+@compat_router.post("/cognitive/explain")
+def compat_cognitive_explain(payload: dict = Body(default={})):
+    return sim_manager.cognitive_explain(payload)
+
+
+@compat_router.post("/cognitive/what-if")
+def compat_cognitive_what_if(payload: dict = Body(default={})):
+    return sim_manager.cognitive_what_if(payload)
+
+
+@compat_router.post("/cognitive/recommend")
+def compat_cognitive_recommend(payload: dict = Body(default={})):
+    return sim_manager.cognitive_recommend(payload)
+
 

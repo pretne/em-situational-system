@@ -13,6 +13,10 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
     function riskClass(level){return `risk-${level||'normal'}`}
     function riskColor(level,alpha=.82){const colors={normal:`rgba(52,211,153,${alpha})`,low:`rgba(96,165,250,${alpha})`,moderate:`rgba(251,191,36,${alpha})`,severe:`rgba(248,113,113,${alpha})`,unavailable:`rgba(239,68,68,${alpha})`};return colors[level]||colors.normal}
     function displayLinkId(id){return (id||'').replace(/^isl_/,'')}
+    function formatValue(v,d=2,unit=''){return Number.isFinite(Number(v))?`${Number(v).toFixed(d)}${unit}`:'-'}
+    function formatBer(v){const n=Number(v);if(!Number.isFinite(n))return '-';return n<0.001?n.toExponential(2):n.toFixed(6)}
+    function formatList(items){return (items||[]).filter(Boolean).join(', ')||'-'}
+    function firstDefined(...items){return items.find(i=>i!==undefined&&i!==null&&i!=='')}
     function clampPage(page,totalPages){return Math.min(Math.max(Number(page)||1,1),Math.max(totalPages,1))}
     function paginateItems(items,page,pageSize){const totalPages=Math.max(Math.ceil(items.length/pageSize),1);const safePage=clampPage(page,totalPages);const start=(safePage-1)*pageSize;return {items:items.slice(start,start+pageSize),page:safePage,totalPages,total:items.length}}
     function renderPager(id,page,totalPages,total,onClickPrefix){
@@ -53,12 +57,25 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
     function renderBudgetSummary(link){
       if(!link)return '';
       const perf=link.performance_metrics||{};const budget=link.link_budget||{};const loss=link.propagation_loss||{};const availability=link.availability||{};
+      const consistency=link.physical_consistency||{};const activeJammers=link.active_jammers||[];
+      const passed=consistency.passed===false?'需复核':'通过';
+      const violations=(consistency.violations||[]).slice(0,3).join(', ');
       const rows=[
-        ['SNR/INR',`${formatNumber(perf.snr_db??link.snr_db,1)} / ${formatNumber(perf.inr_db??link.inr_db,1)} dB`],
-        ['BER/容量',`${formatNumber(perf.ber??link.ber,6)} / ${formatNumber(perf.capacity_mbps??link.capacity_mbps,1)} Mbps`],
-        ['可用性',`${formatNumber(availability.percent??perf.availability_percent,1)}% ${availability.state||''}`],
-        ['收/噪/扰',`${formatNumber(budget.received_signal_dbm??link.rx_power_dbm,1)} / ${formatNumber(budget.noise_power_dbm??link.noise_power_dbm,1)} / ${formatNumber(budget.interference_power_dbm??link.interference_power_dbm,1)} dBm`],
-        ['损耗',`${formatNumber(loss.total_loss_db,1)} dB (FSPL ${formatNumber(loss.free_space_loss_db,1)})`],
+        ['SNR',formatValue(firstDefined(perf.snr_db,link.snr_db),1,' dB')],
+        ['SINR',formatValue(firstDefined(perf.sinr_db,link.sinr_db),1,' dB')],
+        ['INR',formatValue(firstDefined(perf.inr_db,link.inr_db),1,' dB')],
+        ['BER',formatBer(firstDefined(perf.ber,link.ber))],
+        ['容量',formatValue(firstDefined(perf.capacity_mbps,link.capacity_mbps),1,' Mbps')],
+        ['可用性',`${formatValue(firstDefined(availability.percent,perf.availability_percent),1,'%')} ${availability.state||''}`],
+        ['接收功率',formatValue(firstDefined(budget.received_signal_dbm,link.rx_power_dbm),1,' dBm')],
+        ['噪声功率',formatValue(firstDefined(budget.noise_power_dbm,link.noise_power_dbm),1,' dBm')],
+        ['干扰功率',formatValue(firstDefined(budget.interference_power_dbm,link.interference_power_dbm),1,' dBm')],
+        ['总损耗',formatValue(loss.total_loss_db,1,' dB')],
+        ['FSPL',formatValue(loss.free_space_loss_db,1,' dB')],
+        ['传播时延',formatValue(link.propagation_delay_ms,2,' ms')],
+        ['多普勒',formatValue(firstDefined(link.doppler_hz,link.doppler_shift_hz),1,' Hz')],
+        ['物理一致性',`${passed}${violations?` | ${violations}`:''}`],
+        ['活跃干扰源',activeJammers.length?activeJammers.slice(0,3).join(', '):'-'],
         ['ITU参考',Object.keys(loss.references||{}).join(', ')||'P.525/P.676/P.618/P.838']
       ];
       return `<div class="mini-title">链路预算</div>${rows.map(([a,b])=>`<div class="info-row"><span>${a}</span><span>${b}</span></div>`).join('')}`
@@ -66,7 +83,7 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
     function renderRiskReasons(link){
       const explanations=state.currentSnapshot?.spectrum_resources?.risk_explanations||[];
       const item=explanations.find(i=>i.link_id===link?.link_id);
-      if(!item)return '';
+      if(!item||!(item.reasons||[]).length)return '<div class="mini-title">风险溯源</div><div class="empty">暂无溯源条目。</div>';
       return `<div class="mini-title">风险溯源</div>${(item.reasons||[]).slice(0,4).map(i=>`<div class="alert-item">${i}</div>`).join('')}`
     }
     function linkAnalysis(link){
@@ -203,7 +220,10 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
     async function jumpTimeline(direction){const next=uiState.timeline.timeS+(Number(direction)||0)*timelineStep();await commitTimeline(Math.max(0,Math.min(uiState.timeline.maxS,next)))}
     async function toggleTimelinePlay(){uiState.timeline.playing=!uiState.timeline.playing;setTimelineUi(uiState.timeline.timeS);if(uiState.timeline.playing){await refreshLiveView({realtime:true})}}
     function downloadJsonPayload(filename,payload){const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url)}
-    async function exportSituationJson(){const payload=await api(`/snapshot?time_s=${Math.round(uiState.timeline.timeS)}&step_s=${timelineStep()}`);downloadJsonPayload(`em-situation-snapshot-${Date.now()}.json`,payload)}    function renderModeStatus(){
+    async function exportSituationJson(){const payload=await api(`/snapshot?time_s=${Math.round(uiState.timeline.timeS)}&step_s=${timelineStep()}`);downloadJsonPayload(`em-situation-snapshot-${Date.now()}.json`,payload)}
+    async function exportBatchJson(){const step=timelineStep();const end=Math.max(step,Math.round(uiState.timeline.timeS)||3600);const payload=await api(`/api/v1/export/batch?start_sec=0&end_sec=${end}&step_sec=${step}`);downloadJsonPayload(`em-batch-${Date.now()}.json`,payload)}
+    async function exportReportJson(){const payload=await api('/api/v1/export/report');downloadJsonPayload(`em-report-${Date.now()}.json`,payload)}
+    function renderModeStatus(){
       const target=document.getElementById('modeStatus');
       const mode=state.scenarioMode;
       if(!target)return;
@@ -240,41 +260,71 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
         document.getElementById('liveDataSources').innerHTML=(dataSources||[]).map(i=>`<div class="pill">${i.source_type} | ${i.cache_status} | ${i.data_version||'-'}</div>`).join('')||'<div class="empty">无外部数据源。</div>';
         document.getElementById('alertsList').innerHTML=alerts.length?alerts.map(a=>`<div class="alert-item">${a.alert_type} | ${a.risk_level} | ${(a.trace?.reason||'').slice(0,88)}</div>`).join(''):'<div class="empty">暂无告警。</div>';renderEnhancementPanels(snapshot)
       }catch(error){document.getElementById('liveExplanation').textContent='后端未启动或场景未加载。'}
-    }    function renderEnhancementPanels(snapshot){
-      const resources=snapshot?.spectrum_resources||{};
+    }
+    function spectrumFilterParams(){
+      const params=new URLSearchParams();
+      const linkType=document.getElementById('spectrumFilterLinkType')?.value||'';
+      const region=document.getElementById('spectrumFilterRegion')?.value||'';
+      const freqMin=Number(document.getElementById('spectrumFilterFreqMin')?.value);
+      const freqMax=Number(document.getElementById('spectrumFilterFreqMax')?.value);
+      const riskMin=Number(document.getElementById('spectrumFilterRiskMin')?.value);
+      if(linkType)params.set('link_type',linkType);
+      if(region)params.set('region',region);
+      if(Number.isFinite(freqMin))params.set('freq_min_hz',String(freqMin*1e9));
+      if(Number.isFinite(freqMax))params.set('freq_max_hz',String(freqMax*1e9));
+      if(Number.isFinite(riskMin))params.set('risk_min',String(riskMin));
+      return params.toString()
+    }
+    function renderSpectrumResourcePanel(resources={},snapshot={}){
       const summary=resources.summary||{};
       const conflicts=(resources.conflict_bins||resources.conflicts||[]).slice(0,5);
       const composite=resources.composite_interference||snapshot?.kpi?.composite_interference||{};
       const dominantSources=composite.dominant_sources||[];
-      const riskReasons=resources.risk_explanations||[];
+      const filtered=`过滤后分配 ${summary.filtered_allocation_count??summary.allocation_count??0} 条 / 冲突 ${summary.filtered_conflict_count??summary.conflict_count??0} 项`;
+      const rows=[
+        filtered,
+        `总分配 ${summary.allocation_count||0} 条 / 总冲突 ${summary.conflict_count||0} 项 / 高风险 ${summary.high_risk_conflict_count||0} 项`,
+        `冲突类型 ${formatList(summary.conflict_types||resources.conflict_types)}`,
+        `活跃干扰源 ${composite.active_source_count||0} 个 / 受扰链路 ${composite.affected_link_count||0} 条`,
+        ...dominantSources.slice(0,3).map(i=>`主导干扰源 ${i.jammer_id||i.id||'-'} | ${i.mode||i.jamming_style||'-'} | 影响 ${i.affected_link_count||0} 条`),
+        ...conflicts.map(i=>`Top冲突 ${i.link_id||i.left_link_id||i.link_a||i.jammer_id||'-'} | ${i.conflict_type||i.relation||i.classification||'-'} | 风险 ${formatNumber(i.risk_score,1)}`)
+      ];
+      return rows.map(i=>`<div>${i}</div>`).join('')||'<div class="empty">暂无频谱资源。</div>'
+    }
+    function renderHeatmapPanel(heat={},resources={}){
+      const summary=heat.summary||{};const topRegions=heat.top_regions||[];const cells=heat.cells||[];
+      const riskReasons=resources.risk_explanations||heat.risk_explanations||[];
+      const dominantSource=topRegions.find(i=>i.dominant_source_id)?.dominant_source_id||cells.find(i=>i.dominant_source_id)?.dominant_source_id||'-';
+      const rows=[
+        `REM方法 ${summary.rem_method||heat.method||'-'}`,
+        `热点 ${summary.hotspot_count??summary.hot_cell_count??0} 个 / 最高风险 ${formatNumber(summary.max_risk||0,1)}`,
+        `主导干扰模式 ${formatList(summary.dominant_interference_modes)}`,
+        `主导干扰源 ${dominantSource}`,
+        ...topRegions.slice(0,3).map(i=>`Top区域 ${i.region||i.id||'-'} | ${i.count??i.link_count??0} 条链路 | 风险 ${formatNumber(i.max_risk??i.risk_score,1)} | 置信度 ${formatValue(i.confidence,2)}`),
+        ...cells.slice(0,2).map(i=>`热点格点 ${formatValue(i.dominant_frequency_hz?i.dominant_frequency_hz/1e9:null,2,' GHz')} | 不确定性 ${formatValue(i.uncertainty,2)} | 风险 ${formatNumber(i.risk_score??i.max_risk,1)}`),
+        ...riskReasons.slice(0,3).map(i=>`风险溯源 ${i.link_id||'-'} | ${i.risk_level||'-'} | ${(i.reasons||[])[0]||'-'}`)
+      ];
+      return rows.map(i=>`<div>${i}</div>`).join('')||'<div class="empty">暂无热力数据。</div>'
+    }
+    function renderEnhancementPanels(snapshot,resourceOverride=null){
+      const resources=snapshot?.spectrum_resources||{};
+      const displayResources=resourceOverride||resources;
       const heat=snapshot?.situation_heatmap||{};
-      const topRegions=heat.top_regions||[];
       const spectrumPanel=document.getElementById('spectrumResourcePanel');
       const heatmapPanel=document.getElementById('heatmapPanel');
-      if(spectrumPanel){
-        const rows=[
-          `分配 ${summary.allocation_count||0} 条 / 冲突 ${summary.conflict_count||0} 项`,
-          `高风险冲突 ${summary.high_risk_conflict_count||0} 项 / 类型 ${(summary.conflict_types||[]).join(', ')||'-'}`,
-          `活跃干扰源 ${composite.active_source_count||0} 个 / 受扰链路 ${composite.affected_link_count||0} 条`,
-          ...dominantSources.slice(0,3).map(i=>`主导 ${i.jammer_id} | ${i.mode||'-'} | 影响 ${i.affected_link_count||0} 条`),
-          ...conflicts.map(i=>`${i.kind||'conflict'} | ${i.conflict_type||i.relation||'-'} | 风险 ${formatNumber(i.risk_score,1)}`)
-        ];
-        spectrumPanel.innerHTML=rows.map(i=>`<div>${i}</div>`).join('')||'<div class="empty">暂无频谱资源。</div>';
-      }
-      if(heatmapPanel){
-        const rows=[
-          `热点 ${heat.summary?.hotspot_count||0} 个 / 最高风险 ${formatNumber(heat.summary?.max_risk||0,1)}`,
-          `REM ${heat.summary?.rem_method||'-'} | 模式 ${(heat.summary?.dominant_interference_modes||[]).join(', ')||'-'}`,
-          ...topRegions.slice(0,3).map(i=>`${i.region} | ${i.count} 条链路 | 风险 ${formatNumber(i.max_risk,1)}`),
-          ...riskReasons.slice(0,3).map(i=>`${i.link_id} | ${i.risk_level} | ${(i.reasons||[])[0]||'-'}`)
-        ];
-        heatmapPanel.innerHTML=rows.map(i=>`<div>${i}</div>`).join('')||'<div class="empty">暂无热力数据。</div>';
-      }
+      if(spectrumPanel)spectrumPanel.innerHTML=renderSpectrumResourcePanel(displayResources,snapshot);
+      if(heatmapPanel)heatmapPanel.innerHTML=renderHeatmapPanel(heat,resources);
     }
 
     async function refreshEnhancementPanels(){
       const snapshot=state.currentSnapshot||await api('/api/v1/situational/current');
       renderEnhancementPanels(snapshot);
+    }
+    async function applySpectrumResourceFilters(){
+      const query=spectrumFilterParams();
+      const resources=await api(`/api/v1/spectrum/resources${query?`?${query}`:''}`);
+      const snapshot=state.currentSnapshot||await api('/api/v1/situational/current');
+      renderEnhancementPanels(snapshot,resources);
     }
 
     async function refreshAgentStatus(){
@@ -285,18 +335,52 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
       }
     }
 
+    async function askAgentQuick(question){
+      const input=document.getElementById('agentQuestion');
+      if(input)input.value=question;
+      await askAgent();
+    }
     async function askAgent(){
       const question=document.getElementById('agentQuestion')?.value||'';
       const target=document.getElementById('agentAnswer');
       if(target)target.innerHTML='<div>分析中...</div>';
       const result=await api('/api/v1/agent/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,include_context:true,history:[]})});
       if(target){
-        const evidence=(result.evidence||[]).slice(0,3).map(i=>`证据 ${i.link_id}: SINR ${formatNumber(i.sinr_db,1)} dB, 风险 ${i.risk_level}`).join('<br/>');
-        const rec=(result.recommendations||[]).map(i=>`建议：${i}`).join('<br/>');
+        const evidence=(result.evidence||[]).slice(0,4).map(i=>`${i.type||'证据'} ${i.link_id||i.id||''}: SINR ${formatNumber(i.sinr_db,1)} dB, 风险 ${i.risk_level||'-'}`).join('<br/>')||'暂无证据条目';
+        const rec=(result.recommendations||[]).map(i=>`建议：${i}`).join('<br/>')||'暂无建议';
+        const knowledge=(result.knowledge||[]).slice(0,4).map(i=>`${i.title||i.id||'知识规则'}：${i.summary||i.text||''}`).join('<br/>')||'暂无知识规则';
         const warning=result.warning?`<div class="subtle">${result.warning}</div>`:'';
-        target.innerHTML=`<div class="subtle">${result.mode} | ${result.provider||'-'} | ${result.model||'-'}</div><div>${result.answer}</div><div class="subtle">${evidence}</div><div class="subtle">${rec}</div>${warning}`;
+        target.innerHTML=`<div class="subtle">${result.mode} | ${result.provider||'-'} | ${result.model||'-'}</div><div class="mini-title">答案</div><div>${result.answer||'-'}</div><div class="mini-title">证据</div><div class="subtle">${evidence}</div><div class="mini-title">建议</div><div class="subtle">${rec}</div><div class="mini-title">知识规则</div><div class="subtle">${knowledge}</div>${warning}`;
       }
-    }    function optionalNumber(id, scale=1){const raw=document.getElementById(id)?.value?.trim();if(!raw)return null;const n=Number(raw);return Number.isFinite(n)?n*scale:null}
+    }
+    function renderCognitiveResult(title,result){
+      const target=document.getElementById('agentAnswer');
+      if(!target)return;
+      const evidence=(result.evidence_chain||[]).slice(0,5).map(i=>`${i.type||'证据'} ${i.link_id||i.target?.link_id||''} ${i.risk_level||''}`).join('<br/>')||'暂无证据链';
+      const recommendations=(result.recommendations||result.counterfactual?.affected_links||[]).slice(0,5).map(i=>typeof i==='string'?i:`${i.link_id||'-'} | ${i.current_risk_label||i.counterfactual_risk_label||i.current_risk_level||i.counterfactual_risk_level||'-'} | ${formatNumber(i.current_sinr_db??i.counterfactual_sinr_db??i.delta_sinr_db,2)}`).join('<br/>')||'暂无建议或影响项';
+      const actions=(result.candidate_actions||[]).slice(0,5).map(i=>`${i.link_id||'-'} | ${i.type||'-'} | ΔSINR ${formatNumber(i.expected_sinr_delta_db,2)} dB | 风险下降 ${i.risk_reduction??'-'} | 置信度 ${formatNumber(i.confidence,2)}`).join('<br/>')||'暂无候选动作';
+      const pareto=(result.pareto_front||[]).slice(0,4).map(i=>`${i.link_id||'-'} / ${i.type||'-'} / ${i.expected_risk_label||i.expected_risk_level||'-'}`).join('<br/>')||'暂无 Pareto 前沿';
+      const research=[result.method_used?`方法：${result.method_used}`:'',result.constraint_pass_rate!=null?`物理约束通过率：${formatNumber(result.constraint_pass_rate*100,1)}%`:'',result.physics_penalty!=null?`物理惩罚：${formatNumber(result.physics_penalty,3)}`:''].filter(Boolean).join('<br/>');
+      const knowledge=(result.knowledge||[]).slice(0,4).map(i=>`${i.title||i.id||i.source||'知识记录'}: ${(i.summary||i.rule||'').slice(0,120)}`).join('<br/>')||'暂无 RAG 记录';
+      const guard=JSON.stringify(result.guardrails||{},null,0);
+      target.innerHTML=`<div class="subtle">${title} | ${result.status||'-'} | ${result.scenario_id||'-'}</div><div class="mini-title">答案</div><div>${result.answer||'-'}</div><div class="mini-title">证据</div><div class="subtle">${evidence}</div><div class="mini-title">建议 / 影响</div><div class="subtle">${recommendations}</div><div class="mini-title">科研验证</div><div class="subtle">${research||'已生成候选动作和证据链'}<br/>候选动作：<br/>${actions}<br/>Pareto 前沿：<br/>${pareto}</div><div class="mini-title">知识检索 / 护栏</div><div class="subtle">${knowledge}<br/>${guard}</div>`;
+    }
+    async function runCognitiveExplain(){
+      const payload={link_id:state.selectedLinkId||undefined};
+      const result=await api('/api/v1/cognitive/explain',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      renderCognitiveResult('认知解释',result);
+    }
+    async function runCognitiveWhatIf(){
+      const payload={link_id:state.selectedLinkId||undefined,frequency_shift_hz:200000000};
+      const result=await api('/api/v1/cognitive/what-if',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      renderCognitiveResult('反事实推演',result);
+    }
+    async function runCognitiveRecommend(){
+      const payload={link_id:state.selectedLinkId||undefined};
+      const result=await api('/api/v1/cognitive/recommend',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      renderCognitiveResult('决策建议',result);
+    }
+    function optionalNumber(id, scale=1){const raw=document.getElementById(id)?.value?.trim();if(!raw)return null;const n=Number(raw);return Number.isFinite(n)?n*scale:null}
     function setPanelHtml(id, html){const target=document.getElementById(id);if(target)target.innerHTML=html}
     async function refreshInterOpsPanels(){
       const [orbit, feedback]=await Promise.all([api('/api/v1/orbit/catalog').catch(()=>null),api('/api/v1/feedback/list?limit=3').catch(()=>null)]);
@@ -405,9 +489,14 @@ function exposeDashboardActions(){
     renderReplayPoint,
     setListPage,
     refreshEnhancementPanels,
+    applySpectrumResourceFilters,
     setSpectrumView,
     askAgent,
+    askAgentQuick,
     refreshAgentStatus,
+    runCognitiveExplain,
+    runCognitiveWhatIf,
+    runCognitiveRecommend,
     refreshInterOpsPanels,
     generateConstellationFromUi,
     loadDemoOrbitElements,
@@ -419,7 +508,9 @@ function exposeDashboardActions(){
     commitTimeline,
     jumpTimeline,
     toggleTimelinePlay,
-    exportSituationJson
+    exportSituationJson,
+    exportBatchJson,
+    exportReportJson
   });
 }
 
@@ -437,10 +528,6 @@ export function initDashboardPage(){
   refreshAgentStatus();
   setInterval(()=>{ if(uiState.timeline.playing) refreshLiveView({realtime:true}) },12000);
 }
-
-
-
-
 
 
 

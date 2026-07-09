@@ -221,12 +221,14 @@ class ExperimentService:
             methods=tuple(run.config.completion_methods),
             seed=0,
         )
-        prediction = manager.predict(PredictionRequest(horizon_sec=horizon_sec))
+        pred_method = "dynamic_graph_trend" if "dynamic_graph" in run.config.prediction_method else "auto"
+        prediction = manager.predict(PredictionRequest(horizon_sec=horizon_sec, method=pred_method))
         future_snapshot = manager.situational.generate(manager.current_time + timedelta(seconds=horizon_sec))
 
         base_metrics = self._link_metrics(final_snapshot)
         prediction_metrics = self._prediction_metrics(prediction, future_snapshot)
         risk_metrics = self._risk_metrics(manager.get_alerts(1000))
+        counterfactual_metrics = self._counterfactual_metrics(manager.cognitive_recommend({}))
 
         comparison: list[ExperimentComparisonEntry] = []
         for method in run.config.completion_methods:
@@ -236,12 +238,17 @@ class ExperimentService:
                 completion_error_rmse=round(float(method_result.get("rmse", -1.0)), 4),
                 coverage_rate=round(float(method_result.get("coverage_rate", 0.0)), 4),
                 observation_missing_rate=round(float(method_result.get("observation_missing_rate", 0.0)), 4),
+                physics_penalty=round(float(method_result.get("physics_penalty", 0.0)), 4),
+                constraint_pass_rate=round(float(method_result.get("constraint_pass_rate", 1.0)), 4),
                 **prediction_metrics,
+                **counterfactual_metrics,
                 **risk_metrics,
             )
             notes: list[str] = []
             if method_result.get("error"):
                 notes.append(method_result["error"])
+            if method_result.get("violations"):
+                notes.append("physical_violations=" + str(len(method_result.get("violations", []))))
             comparison.append(ExperimentComparisonEntry(
                 completion_method=method,
                 prediction_method=run.config.prediction_method,
@@ -336,7 +343,9 @@ class ExperimentService:
             f"Best completion method: {best_completion_method or 'n/a'}. "
             f"Average visible links: {average_metrics.visible_link_count:.1f}, "
             f"average SINR: {average_metrics.average_sinr_db:.2f} dB, "
-            f"future high-risk identification accuracy: {average_metrics.future_high_risk_identification_accuracy:.2%}."
+            f"future high-risk identification accuracy: {average_metrics.future_high_risk_identification_accuracy:.2%}; "
+            f"constraint pass rate: {average_metrics.constraint_pass_rate:.2%}; "
+            f"research contribution: LEO dynamic topology + physics-constrained completion + counterfactual decision support."
         )
 
         return ExperimentAggregateSummary(
@@ -433,6 +442,7 @@ class ExperimentService:
         if not common_ids:
             return {
                 "future_high_risk_identification_accuracy": 0.0,
+                "prediction_mae_sinr_db": 0.0,
                 "prediction_confidence_mean": 0.0,
                 "prediction_confidence_min": 0.0,
                 "prediction_confidence_max": 0.0,
@@ -442,6 +452,7 @@ class ExperimentService:
         correct = 0
         matched_high_risk = False
         confidences = []
+        abs_errors = []
         for link_id in common_ids:
             predicted = prediction_map[link_id]
             actual = future_links[link_id]
@@ -450,14 +461,25 @@ class ExperimentService:
             correct += int(predicted_high_risk == actual_high_risk)
             matched_high_risk = matched_high_risk or (predicted_high_risk and actual_high_risk)
             confidences.append(float(predicted.get("prediction_confidence", 0.0)))
+            abs_errors.append(abs(float(predicted.get("predicted_sinr_db", 0.0)) - float(actual.sinr_db)))
 
         return {
             "future_high_risk_identification_accuracy": round(correct / len(common_ids), 4),
+            "prediction_mae_sinr_db": round(sum(abs_errors) / len(abs_errors), 4),
             "prediction_confidence_mean": round(sum(confidences) / len(confidences), 4),
             "prediction_confidence_min": round(min(confidences), 4),
             "prediction_confidence_max": round(max(confidences), 4),
             "alert_lead_time_sec": float(prediction.get("horizon_sec", 0) if matched_high_risk else 0.0),
         }
+
+
+    @staticmethod
+    def _counterfactual_metrics(recommendation: dict) -> dict[str, float]:
+        actions = recommendation.get("candidate_actions", []) or []
+        if not actions:
+            return {"counterfactual_recommendation_effectiveness": 0.0}
+        effective = [item for item in actions if item.get("constraint_check", {}).get("passed") and item.get("risk_reduction", 0) > 0]
+        return {"counterfactual_recommendation_effectiveness": round(len(effective) / max(len(actions), 1), 4)}
 
     @staticmethod
     def _risk_metrics(alerts) -> dict[str, float | int]:
@@ -497,6 +519,8 @@ class ExperimentService:
             f"{scenario_id} @ {horizon_sec}s horizon: best completion method {best_method}, "
             f"RMSE {best.completion_error_rmse:.3f}, "
             f"high-risk accuracy {best.future_high_risk_identification_accuracy:.2%}, "
+            f"constraint pass {best.constraint_pass_rate:.2%}, "
+            f"counterfactual effectiveness {best.counterfactual_recommendation_effectiveness:.2%}, "
             f"alerts {best.alert_count}."
         )
 

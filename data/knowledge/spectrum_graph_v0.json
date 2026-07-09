@@ -1,0 +1,99 @@
+{
+  "version": "0.1",
+  "name": "低轨星间星地频谱认知图谱种子",
+  "description": "面向低轨星座星间/星地频谱认知的轻量知识图谱种子。原型阶段采用 JSON 优先实现，无需图数据库即可运行。",
+  "entity_types": [
+    "satellite",
+    "ground_station",
+    "link",
+    "frequency_band",
+    "jammer",
+    "risk_event",
+    "rule",
+    "decision_option"
+  ],
+  "relations": [
+    {
+      "type": "occupies",
+      "from": "link",
+      "to": "frequency_band",
+      "meaning": "通信链路占用配置的中心频率和带宽。"
+    },
+    {
+      "type": "interferes_with",
+      "from": "jammer",
+      "to": "link",
+      "meaning": "干扰源会向可见链路贡献接收干扰功率。"
+    },
+    {
+      "type": "causes",
+      "from": "jammer",
+      "to": "risk_event",
+      "meaning": "干扰源或频谱冲突可解释风险事件。"
+    },
+    {
+      "type": "constrained_by",
+      "from": "decision_option",
+      "to": "rule",
+      "meaning": "决策建议必须满足物理约束和下游控制边界。"
+    },
+    {
+      "type": "validated_by",
+      "from": "completion_or_prediction",
+      "to": "rule",
+      "meaning": "补全或预测结果在被采信前必须通过物理一致性校验。"
+    }
+  ],
+  "rag_records": [
+    {
+      "id": "kg_dynamic_leo_topology",
+      "title": "低轨动态拓扑",
+      "tags": [
+        "orbit",
+        "topology",
+        "prediction"
+      ],
+      "summary": "低轨卫星几何关系、星间/星地可见窗口和链路拓扑快速变化，因此解释与建议必须引用带时间戳的链路证据。"
+    },
+    {
+      "id": "kg_physics_constrained_completion",
+      "title": "物理约束态势补全",
+      "tags": [
+        "completion",
+        "physics",
+        "sinr"
+      ],
+      "summary": "稀疏频谱补全结果在用于决策前，应检查传播损耗、频谱重叠、链路可见性和 SINR 阈值。"
+    },
+    {
+      "id": "kg_counterfactual_guardrail",
+      "title": "反事实决策支撑",
+      "tags": [
+        "what-if",
+        "decision",
+        "guardrail"
+      ],
+      "summary": "反事实分析可以比较候选频点偏移或干扰源功率变化，但不得直接执行改频或链路重构。"
+    },
+    {
+      "id": "kg_downstream_authority",
+      "title": "下游控制边界",
+      "tags": [
+        "downstream",
+        "control",
+        "safety"
+      ],
+      "summary": "认知层只输出候选动作、置信度、证据链和预期风险变化；外部频谱管理或捷变传输模块仍是控制执行主体。"
+    },
+    {
+      "id": "kg_feedback_weak_supervision",
+      "title": "专家反馈弱监督",
+      "tags": [
+        "feedback",
+        "weak-supervision",
+        "learning"
+      ],
+      "summary": "专家对风险等级、干扰类型和建议方案的修正应保留为弱监督样本，用于阈值校准和模型迭代。"
+    }
+  ]
+}

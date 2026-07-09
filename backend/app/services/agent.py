@@ -1,4 +1,4 @@
-"""Offline-first AI agent for evidence-based situation explanation."""
+"""面向证据链态势解释的离线优先 AI Agent。"""
 
 from __future__ import annotations
 
@@ -12,13 +12,20 @@ from app.models.schemas import SituationalSnapshot
 from app.services.knowledge import load_rules
 
 
+RISK_LABELS = {"normal": "正常", "mild": "轻微", "moderate": "中等", "severe": "严重", "unavailable": "不可用"}
+
+
+def _risk_label(level: str) -> str:
+    return RISK_LABELS.get(str(level), str(level))
+
+
 AGENT_REFERENCES = {
     "OpenAI-compatible Chat Completions": {
-        "note": "The backend can call any provider exposing /chat/completions; API keys stay on the server side.",
+        "note": "后端可调用任何提供 /chat/completions 的 OpenAI-compatible 服务；API 密钥只保存在服务端。",
         "env": ["LLM_PROVIDER", "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL"],
     },
     "Local Rules": {
-        "note": "When no key is configured, the agent uses deterministic ITU/snapshot rules and still returns evidence.",
+        "note": "未配置密钥时，Agent 使用确定性的 ITU/快照规则兜底，并仍然返回证据链。",
     },
 }
 
@@ -49,14 +56,14 @@ def agent_status() -> dict[str, Any]:
         "model": config["model"] if online else "local-rules",
         "has_api_key": has_key,
         "capabilities": [
-            "evidence-driven risk explanation",
-            "tool-orchestrated forecast/conflict/report summaries",
-            "RAG over local rules",
-            "decision-support recommendations without direct control actions",
-            "OpenAI-compatible online chat when configured",
+            "基于证据链的风险解释",
+            "工具编排的预测、冲突和报告摘要",
+            "面向本地规则库的 RAG 检索",
+            "不直接控制设备的决策支撑建议",
+            "配置后支持 OpenAI-compatible 在线模型",
         ],
         "env_keys": ["LLM_PROVIDER", "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_TIMEOUT_S"],
-        "security_note": "LLM_API_KEY is read only by the backend and is never emitted to the frontend.",
+        "security_note": "LLM_API_KEY 仅由后端读取，不会返回给前端。",
     }
 
 
@@ -80,14 +87,14 @@ def _question_intents(question: str) -> set[str]:
 
 def _risk_rule(sinr_db: float) -> str:
     if sinr_db < 0:
-        return "SINR<0dB: unavailable"
+        return "SINR<0dB：不可用"
     if sinr_db < 5:
-        return "0<=SINR<5dB: severe"
+        return "0<=SINR<5dB：严重"
     if sinr_db < 10:
-        return "5<=SINR<10dB: moderate"
+        return "5<=SINR<10dB：中等"
     if sinr_db < 15:
-        return "10<=SINR<15dB: mild"
-    return "SINR>=15dB: normal"
+        return "10<=SINR<15dB：轻微"
+    return "SINR>=15dB：正常"
 
 
 def _snapshot_evidence(snapshot: SituationalSnapshot | None) -> tuple[list[dict[str, Any]], list[str]]:
@@ -110,6 +117,7 @@ def _snapshot_evidence(snapshot: SituationalSnapshot | None) -> tuple[list[dict[
             "source_id": link.source_id,
             "target_id": link.target_id,
             "risk_level": link.risk_level.value,
+            "risk_level_label": _risk_label(link.risk_level.value),
             "sinr_db": round(link.sinr_db, 2),
             "snr_db": round(link.snr_db, 2),
             "inr_db": round(link.inr_db, 2),
@@ -128,7 +136,7 @@ def _snapshot_evidence(snapshot: SituationalSnapshot | None) -> tuple[list[dict[
     recommendations = []
     if worst:
         first = worst[0]
-        recommendations.append(f"候选处置：优先检查链路 {first.link_id}，当前 SINR={first.sinr_db:.1f} dB，风险等级为 {first.risk_level.value}。")
+        recommendations.append(f"候选处置：优先检查链路 {first.link_id}，当前 SINR={first.sinr_db:.1f} dB，风险等级为 {_risk_label(first.risk_level.value)}。")
         if first.center_freq_hz:
             recommendations.append(f"候选处置：以 {first.center_freq_hz/1e9:.2f} GHz 为基准评估约 200 MHz 频偏，不直接自动改频。")
         if first.active_jammers:
@@ -198,6 +206,15 @@ def _tool_evidence(tool_context: dict[str, Any] | None, intents: set[str]) -> li
             "alerts": payload.get("alerts", [])[:5],
             "spectrum_summary": payload.get("spectrum_summary", {}),
         })
+    if tool_context.get("cognitive_explain"):
+        item = tool_context["cognitive_explain"]
+        evidence.append({"type": "cognitive_explain", "target": item.get("target", {}), "evidence_chain": item.get("evidence_chain", [])[:4], "guardrails": item.get("guardrails", {})})
+    if tool_context.get("cognitive_what_if"):
+        item = tool_context["cognitive_what_if"]
+        evidence.append({"type": "cognitive_what_if", "hypothesis": item.get("hypothesis", {}), "counterfactual": item.get("counterfactual", {}), "recommendations": item.get("recommendations", [])[:3]})
+    if tool_context.get("cognitive_recommend"):
+        item = tool_context["cognitive_recommend"]
+        evidence.append({"type": "cognitive_recommend", "recommendations": item.get("recommendations", [])[:5], "guardrails": item.get("guardrails", {})})
     return evidence
 
 
@@ -228,7 +245,7 @@ def _compact_context(
     for item in evidence[:5]:
         lines.append(
             "证据链路: "
-            f"{item['link_id']} risk={item['risk_level']} SINR={item['sinr_db']}dB "
+            f"{item['link_id']} 风险={item.get('risk_level_label', item['risk_level'])} SINR={item['sinr_db']}dB "
             f"INR={item['inr_db']}dB BER={item['ber']} capacity={item['capacity_mbps']}Mbps "
             f"rule={item['risk_rule']} jammers={item['active_jammers']} reasons={item['reason_tags']}"
         )
@@ -255,7 +272,7 @@ def _format_offline_answer(
         jammer_text = ", ".join(top.get("active_jammers") or []) or "未识别到显著活动干扰源"
         facts.append(
             f"最高风险链路 {top['link_id']} 的 SINR={top['sinr_db']} dB、INR={top['inr_db']} dB、"
-            f"BER={top['ber']}、容量={top['capacity_mbps']} Mbps，风险等级为 {top['risk_level']}。"
+            f"BER={top['ber']}、容量={top['capacity_mbps']} Mbps，风险等级为 {top.get('risk_level_label', top['risk_level'])}。"
         )
         inference.append(f"按阈值规则 {top['risk_rule']} 判断，并结合活动干扰源 {jammer_text}、原因标签 {top.get('reason_tags') or []}。")
         advice.append(f"先复核 {top['link_id']} 的链路预算、干扰源覆盖和 {top.get('center_freq_ghz')} GHz 附近频谱占用。")
@@ -371,8 +388,8 @@ def chat_with_agent(
                 "recommendations": recommendations,
                 "knowledge": knowledge,
                 "history_used": len(history or []),
-                "warning": f"online LLM unavailable, used offline fallback: {exc}",
-                "guardrails": {"llm_role": "explanation_and_decision_support_only"},
+                "warning": f"在线大模型暂不可用，已使用本地规则兜底：{exc}",
+                "guardrails": {"llm_role": "explanation_and_decision_support_only", "llm_role_label": "仅用于解释与决策支撑"},
             }
     answer = _format_offline_answer(question, snapshot, evidence, tool_evidence, knowledge)
     return {
@@ -385,5 +402,5 @@ def chat_with_agent(
         "knowledge": knowledge,
         "history_used": len(history or []),
         "references": AGENT_REFERENCES,
-        "guardrails": {"llm_role": "explanation_and_decision_support_only"},
+        "guardrails": {"llm_role": "explanation_and_decision_support_only", "llm_role_label": "仅用于解释与决策支撑"},
     }

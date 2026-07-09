@@ -62,24 +62,34 @@ class CompletionEngine:
         elif method == "mae":
             completed_power = self._mae_complete(freqs, power, valid)
             used = "mae"
+        elif method == "pc_mae":
+            completed_power = self._physics_constrained_mae(freqs, power, valid)
+            used = "pc_mae"
         else:
             completed_power = self._kriging(freqs, power, valid)
             used = "kriging"
 
-        _, violations = self.physics.validate_spectrum_completion(
+        physics_penalty, violations = self.physics.validate_spectrum_completion(
             freqs.tolist(), completed_power.tolist()
         )
-        if violations and method not in ("kriging", "idw"):
+        if violations and method not in ("kriging", "idw", "pc_mae"):
             completed_power = self._kriging(freqs, power, valid)
             used = "kriging_fallback"
+            physics_penalty, violations = self.physics.validate_spectrum_completion(
+                freqs.tolist(), completed_power.tolist()
+            )
 
         rmse = self._rmse(power[valid], completed_power[valid])
+        constraint_pass_rate = self._constraint_pass_rate(len(freqs), violations)
         return SpectrumGrid(
             freq_bins_hz=freqs.tolist(),
             power_dbm=completed_power.tolist(),
             observed_mask=observed.tolist(),
             completed=True,
-            completion_method=f"{used}(rmse_obs={rmse:.2f})",
+            completion_method=f"{used}(rmse_obs={rmse:.2f},constraint={constraint_pass_rate:.2f})",
+            physics_penalty=round(float(physics_penalty), 4),
+            violations=violations[:20],
+            constraint_pass_rate=constraint_pass_rate,
         )
 
     def build_sparse_grid(self, grid: SpectrumGrid, observation_rate: float, seed: int = 0) -> SpectrumGrid:
@@ -127,6 +137,9 @@ class CompletionEngine:
                     "observation_missing_rate": float(1.0 - mask.mean()),
                     "completed": True,
                     "completion_method": comp.completion_method,
+                    "physics_penalty": float(getattr(comp, "physics_penalty", 0.0)),
+                    "constraint_pass_rate": float(getattr(comp, "constraint_pass_rate", 1.0)),
+                    "violations": list(getattr(comp, "violations", []))[:8],
                 }
             except Exception as exc:
                 results[method] = {
@@ -199,6 +212,29 @@ class CompletionEngine:
         result = power.copy()
         result[~valid] = reconstructed[~valid]
         return np.clip(result, -150, 30)
+
+
+    def _physics_constrained_mae(self, freqs, power, valid) -> np.ndarray:
+        mae = self._mae_complete(freqs, power, valid)
+        baseline = self._kriging(freqs, power, valid)
+        result = mae.copy()
+        result[valid] = power[valid]
+        missing = ~valid
+        if missing.any():
+            # Blend neural reconstruction with a physics-stable baseline, then smooth local spikes.
+            result[missing] = 0.65 * mae[missing] + 0.35 * baseline[missing]
+            smoothed = result.copy()
+            for i in range(1, len(result) - 1):
+                if missing[i]:
+                    smoothed[i] = 0.5 * result[i] + 0.25 * result[i - 1] + 0.25 * result[i + 1]
+            result = smoothed
+        return np.clip(result, -145, 25)
+
+    @staticmethod
+    def _constraint_pass_rate(bin_count: int, violations: list[str]) -> float:
+        if bin_count <= 0:
+            return 1.0
+        return round(max(0.0, 1.0 - len(violations) / max(float(bin_count), 1.0)), 4)
 
     def _train_mae(self, model, n: int, steps: int = 80):
         opt = torch.optim.Adam(model.parameters(), lr=1e-3)

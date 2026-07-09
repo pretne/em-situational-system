@@ -25,6 +25,7 @@ from app.models.schemas import (
 )
 from app.services.agent import agent_status, chat_with_agent
 from app.services.completion import CompletionEngine
+from app.services.cognitive import CognitiveEngine
 from app.services.data_source import DataSourceService
 from app.services.feedback import feedback_count, list_feedback, submit_feedback
 from app.services.heatmap import build_situation_heatmap
@@ -51,6 +52,7 @@ class SimulationManager:
         self.completion: CompletionEngine | None = None
         self.prediction: PredictionEngine | None = None
         self.risk: RiskEngine | None = None
+        self.cognitive = CognitiveEngine()
         self.current_time: datetime | None = None
         self.data_source_service = DataSourceService()
         self.data_sources: list[DataSourceInfo] = []
@@ -382,6 +384,8 @@ class SimulationManager:
             return agent_status()
         if view in {"itu", "references", "itu_references"}:
             return self.itu_references()
+        if view in {"cognitive", "explain"}:
+            return self.cognitive_explain(payload)
         raise ValueError(f"Unsupported query view: {view}")
     def _composite_interference(self, snap: SituationalSnapshot) -> dict:
         active_details = []
@@ -570,11 +574,11 @@ class SimulationManager:
     def predict(self, req: PredictionRequest) -> dict:
         if not self.prediction or not self.current_time:
             raise RuntimeError("No scenario loaded")
-        return self.prediction.predict(self.current_time, req.horizon_sec, self._history, req.link_ids)
+        return self.prediction.predict(self.current_time, req.horizon_sec, self._history, req.link_ids, req.method)
 
     def forecast(self, req: ForecastRequest) -> dict:
         horizons = [max(30, min(600, int(item))) for item in req.horizons_s]
-        multi_scale = [self.predict(PredictionRequest(horizon_sec=h, link_ids=req.link_ids)) for h in horizons]
+        multi_scale = [self.predict(PredictionRequest(horizon_sec=h, link_ids=req.link_ids, method=req.method)) for h in horizons]
         high_risk_links = []
         high_risk_frequency_set = set()
         risk_evolution = []
@@ -616,6 +620,10 @@ class SimulationManager:
             },
             "feedback_samples": feedback_count(),
             "method": "orbit_extrapolation+lstm_trend",
+            "method_requested": req.method,
+            "method_used": "+".join(sorted({item.get("method_used", item.get("method", "orbit_extrapolation+lstm_trend")) for item in multi_scale})),
+            "graph_features": [item.get("graph_features", {}) for item in multi_scale],
+            "risk_transition": [item.get("risk_transition", {}) for item in multi_scale],
         }
 
     def prediction_compare(self) -> dict:
@@ -669,8 +677,9 @@ class SimulationManager:
         return {
             "scale": {"tested_scenarios": [50, 500, 1000, 3000], "rendered_satellite_limit": 300, "rendered_link_limit": 240},
             "propagation": ["P.525", "P.676", "P.618", "P.838", "BER", "capacity", "availability", "physical_consistency"],
-            "apis": ["/generate_constellation", "/tle/load", "/tle/catalog", "/orbit/load", "/orbit/catalog", "/get_itu_references", "/feedback/submit", "/feedback/list", "/query", "/spectrum/resources", "/spectrum/conflicts", "/heatmap/situation", "/prediction/forecast", "/agent/chat", "/export/batch", "/stream/snapshot"],
+            "apis": ["/generate_constellation", "/tle/load", "/tle/catalog", "/orbit/load", "/orbit/catalog", "/get_itu_references", "/feedback/submit", "/feedback/list", "/query", "/spectrum/resources", "/spectrum/conflicts", "/heatmap/situation", "/prediction/forecast", "/agent/chat", "/cognitive/explain", "/cognitive/what-if", "/cognitive/recommend", "/export/batch", "/stream/snapshot"],
             "agent": agent_status(),
+            "cognitive": {"graph": str(self.cognitive.graph_path), "interfaces": ["/cognitive/explain", "/cognitive/what-if", "/cognitive/recommend"], "research_methods": ["pc_mae", "dynamic_graph_trend", "counterfactual_action_search"]},
             "feedback": {"samples": feedback_count(), "interfaces": ["/feedback/submit", "/feedback/list"]},
             "orbit_inputs": ["walker", "tle", "orbital_elements"],
         }
@@ -705,6 +714,24 @@ class SimulationManager:
     def report_export(self) -> dict:
         snap = self.get_snapshot()
         return self._report_export_payload(snap)
+
+    def cognitive_explain(self, payload: dict | None = None) -> dict:
+        if not self.scenario:
+            raise RuntimeError("No scenario loaded")
+        return self.cognitive.explain(self.get_snapshot(), payload or {})
+
+    def cognitive_what_if(self, payload: dict | None = None) -> dict:
+        if not self.scenario:
+            raise RuntimeError("No scenario loaded")
+        forecast = self.forecast(ForecastRequest(horizons_s=[30, 60, 300, 600]))
+        return self.cognitive.what_if(self.get_snapshot(), forecast, payload or {})
+
+    def cognitive_recommend(self, payload: dict | None = None) -> dict:
+        if not self.scenario:
+            raise RuntimeError("No scenario loaded")
+        forecast = self.forecast(ForecastRequest(horizons_s=[30, 60, 300, 600]))
+        return self.cognitive.recommend(self.get_snapshot(), forecast, payload or {})
+
     def _agent_tool_context(self, question: str) -> dict:
         """Collect deterministic service outputs for the explanation agent."""
         if not self.scenario:
@@ -715,6 +742,8 @@ class SimulationManager:
         wants_report = any(token in text for token in ["报告", "总结", "实验", "report", "summary", "导出"])
         wants_downstream = any(token in text for token in ["下游", "告警", "payload", "alert", "处置", "建议"])
         wants_risk = any(token in text for token in ["风险", "risk", "降级", "为什么", "原因"])
+        wants_what_if = any(token in text for token in ["what-if", "what if", "counterfactual", "假设", "如果", "推演"])
+        wants_recommend = any(token in text for token in ["recommend", "advice", "建议", "规避", "决策"])
         context: dict = {}
         snap = self.get_snapshot()
         if wants_risk and self.risk:
@@ -727,6 +756,12 @@ class SimulationManager:
             context["report"] = self.report_export()
         if wants_downstream:
             context["downstream_payload"] = self.export_downstream_payload()
+        if wants_risk:
+            context["cognitive_explain"] = self.cognitive_explain({})
+        if wants_what_if:
+            context["cognitive_what_if"] = self.cognitive_what_if({"frequency_shift_hz": 200e6})
+        if wants_recommend:
+            context["cognitive_recommend"] = self.cognitive_recommend({})
         if not context and self.risk:
             context["risk_assessment"] = self.risk.assess_dimensions(snap)
         return context
@@ -749,13 +784,3 @@ class SimulationManager:
 
 
 sim_manager = SimulationManager()
-
-
-
-
-
-
-
-
-
-

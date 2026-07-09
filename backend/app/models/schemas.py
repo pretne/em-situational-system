@@ -156,6 +156,9 @@ class SpectrumGrid(BaseModel):
     observed_mask: list[bool]
     completed: bool = False
     completion_method: str = "none"
+    physics_penalty: float = 0.0
+    violations: list[str] = Field(default_factory=list)
+    constraint_pass_rate: float = 1.0
 
 
 class SituationalSnapshot(BaseModel):
@@ -193,11 +196,13 @@ class DownstreamAlert(BaseModel):
 class PredictionRequest(BaseModel):
     horizon_sec: int = Field(300, ge=30, le=600)
     link_ids: list[str] | None = None
+    method: str = Field("auto", pattern="^(auto|orbit_trend|dynamic_graph_trend)$")
 
 
 class ForecastRequest(BaseModel):
     horizons_s: list[int] = Field(default_factory=lambda: [30, 60, 300, 600])
     link_ids: list[str] | None = None
+    method: str = Field("auto", pattern="^(auto|orbit_trend|dynamic_graph_trend)$")
 
 
 class AnalysisScopeRequest(BaseModel):
@@ -218,7 +223,7 @@ class AgentChatRequest(BaseModel):
 
 class CompletionRequest(BaseModel):
     observation_rate: float = Field(0.25, ge=0.05, le=1.0)
-    method: str = Field("auto", pattern="^(auto|kriging|idw|knn|mae)$")
+    method: str = Field("auto", pattern="^(auto|kriging|idw|knn|mae|pc_mae)$")
 
 
 class ImportScenarioRequest(BaseModel):
@@ -276,6 +281,10 @@ class ExperimentMetricSummary(BaseModel):
     completion_error_rmse: float = 0.0
     coverage_rate: float = 0.0
     observation_missing_rate: float = 0.0
+    physics_penalty: float = 0.0
+    constraint_pass_rate: float = 1.0
+    prediction_mae_sinr_db: float = 0.0
+    counterfactual_recommendation_effectiveness: float = 0.0
     future_high_risk_identification_accuracy: float = 0.0
     prediction_confidence_mean: float = 0.0
     prediction_confidence_min: float = 0.0
