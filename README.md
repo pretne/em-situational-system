@@ -231,6 +231,21 @@ em-situational-system/
 
 完整 API 文档见 `docs/API_v0.1.md` 或启动后访问 `/docs` 查看 Swagger UI。
 
+## LLM 可演示闭环（首期）
+
+系统默认使用本地确定性规则，配置 OpenAI-compatible 接口后可增加文字审阅与表述能力。在线模型不可用、超时、限流或返回无效内容时会自动回退；LLM 不直接加载场景，也不执行频率、功率或链路控制。
+
+| 方法 | 端点 | 首期行为 |
+|------|------|----------|
+| POST | `/api/v1/llm/scenario/draft` | 将受支持的自然语言字段编译为场景草案并校验，不自动加载 |
+| POST | `/api/v1/llm/scenario/validate` | 独立校验场景草案与物理边界 |
+| POST | `/api/v1/llm/causal/report` | 输出固定反事实扰动驱动的证据归因；这是原型归因，不是统计因果证明 |
+| POST | `/api/v1/llm/report` | 生成当前态势或选中链路的证据化报告 |
+
+在线模式使用以下可选环境变量：`LLM_PROVIDER=openai_compatible`、`LLM_API_KEY`、`LLM_BASE_URL`、`LLM_MODEL`、`LLM_TIMEOUT_S`（最大 20 秒）和 `LLM_TOKEN_BUDGET`。将 `include_llm_narrative` 设为 `false` 可保证归因或报告完全不调用在线模型。
+
+NL2Scene 首期支持卫星数量、轨道面、高度、倾角、地面站数量、干扰源数量/类型/样式、GHz 频率和 dBm 功率。战术脚本、长期时间线和自由地点会返回明确的不支持结果，需要用户修订；任何有效草案在加载前仍必须人工确认。
+
 ## 场景配置
 
 场景使用 JSON 文件定义，位于 `data/scenarios/`：

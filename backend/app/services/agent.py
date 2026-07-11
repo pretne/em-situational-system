@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import json
-import os
 from typing import Any
 
 import httpx
 
 from app.models.schemas import SituationalSnapshot
 from app.services.knowledge import load_rules
+from app.services.llm_gateway import LLMGateway
 
 
 RISK_LABELS = {"normal": "正常", "mild": "轻微", "moderate": "中等", "severe": "严重", "unavailable": "不可用"}
@@ -35,26 +35,10 @@ SYSTEM_PROMPT = """你是电磁干扰态势数字孪生系统的工程解释 Age
 不要编造不存在的链路、频段、干扰源或预测窗口；如果上下文不足，请明确说明。"""
 
 
-def _agent_config() -> dict[str, Any]:
-    provider = os.getenv("LLM_PROVIDER", "offline").strip().lower()
-    return {
-        "provider": provider,
-        "api_key": os.getenv("LLM_API_KEY", "").strip(),
-        "base_url": os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/"),
-        "model": os.getenv("LLM_MODEL", "gpt-4o-mini").strip(),
-        "timeout_s": max(5.0, min(60.0, float(os.getenv("LLM_TIMEOUT_S", "20")))),
-    }
-
-
 def agent_status() -> dict[str, Any]:
-    config = _agent_config()
-    has_key = bool(config["api_key"])
-    online = has_key and config["provider"] in {"openai", "openai_compatible", "openrouter", "groq", "custom"}
+    status = LLMGateway().status()
     return {
-        "mode": "online" if online else "offline",
-        "provider": config["provider"] if online else "local-rules",
-        "model": config["model"] if online else "local-rules",
-        "has_api_key": has_key,
+        **status,
         "capabilities": [
             "基于证据链的风险解释",
             "工具编排的预测、冲突和报告摘要",
@@ -62,8 +46,6 @@ def agent_status() -> dict[str, Any]:
             "不直接控制设备的决策支撑建议",
             "配置后支持 OpenAI-compatible 在线模型",
         ],
-        "env_keys": ["LLM_PROVIDER", "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_TIMEOUT_S"],
-        "security_note": "LLM_API_KEY 仅由后端读取，不会返回给前端。",
     }
 
 
@@ -324,7 +306,6 @@ def _online_answer(
     tool_evidence: list[dict[str, Any]],
     knowledge: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    config = _agent_config()
     context = _compact_context(snapshot, evidence, tool_evidence, knowledge)
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -336,31 +317,22 @@ def _online_answer(
         if role in {"user", "assistant"} and content:
             messages.append({"role": role, "content": content})
     messages.append({"role": "user", "content": question})
-    payload = {"model": config["model"], "messages": messages, "temperature": 0.2, "max_tokens": 1100}
-    headers = {"Authorization": f"Bearer {config['api_key']}", "Content-Type": "application/json"}
-    with httpx.Client(timeout=config["timeout_s"]) as client:
-        response = client.post(f"{config['base_url']}/chat/completions", json=payload, headers=headers)
-        response.raise_for_status()
-        data = response.json()
-    answer = data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
-    if not answer:
-        raise RuntimeError("LLM response did not contain message content")
-    return {
-        "mode": "online",
-        "provider": config["provider"],
-        "model": config["model"],
-        "answer": answer,
-        "evidence": evidence + tool_evidence,
-        "recommendations": recommendations,
-        "knowledge": knowledge,
-        "history_used": len(history or []),
-        "context_summary": context,
-        "guardrails": {
-            "llm_role": "explanation_and_decision_support_only",
-            "deterministic_sources": ["PropagationEngine", "PredictionEngine", "RiskEngine", "SpectrumResource"],
-        },
-    }
-
+    fallback_answer = _format_offline_answer(question, snapshot, evidence, tool_evidence, knowledge)
+    gateway = LLMGateway(client_factory=httpx.Client)
+    return gateway.chat(
+        messages,
+        temperature=0.2,
+        max_tokens=1100,
+        fallback_answer=fallback_answer,
+        evidence=evidence + tool_evidence,
+        recommendations=recommendations,
+        guardrails={"deterministic_sources": ["PropagationEngine", "PredictionEngine", "RiskEngine", "SpectrumResource"]},
+        knowledge=knowledge,
+        history_used=len(history or []),
+        context_summary=context,
+        feature_name="agent_chat",
+        references=AGENT_REFERENCES,
+    )
 
 def chat_with_agent(
     question: str,
@@ -368,39 +340,9 @@ def chat_with_agent(
     history: list[dict[str, Any]] | None = None,
     tool_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    status = agent_status()
     question = (question or "").strip() or "请解释当前电磁态势风险。"
     intents = _question_intents(question)
     evidence, recommendations = _snapshot_evidence(snapshot)
     knowledge = _knowledge_records(question)
     tool_evidence = _tool_evidence(tool_context, intents)
-    if status["mode"] == "online":
-        try:
-            return _online_answer(question, snapshot, history or [], evidence, recommendations, tool_evidence, knowledge)
-        except Exception as exc:
-            answer = _format_offline_answer(question, snapshot, evidence, tool_evidence, knowledge)
-            return {
-                "mode": "offline",
-                "provider": "local-rules",
-                "model": "local-rules",
-                "answer": answer,
-                "evidence": evidence + tool_evidence,
-                "recommendations": recommendations,
-                "knowledge": knowledge,
-                "history_used": len(history or []),
-                "warning": f"在线大模型暂不可用，已使用本地规则兜底：{exc}",
-                "guardrails": {"llm_role": "explanation_and_decision_support_only", "llm_role_label": "仅用于解释与决策支撑"},
-            }
-    answer = _format_offline_answer(question, snapshot, evidence, tool_evidence, knowledge)
-    return {
-        "mode": "offline",
-        "provider": status["provider"],
-        "model": status["model"],
-        "answer": answer,
-        "evidence": evidence + tool_evidence,
-        "recommendations": recommendations,
-        "knowledge": knowledge,
-        "history_used": len(history or []),
-        "references": AGENT_REFERENCES,
-        "guardrails": {"llm_role": "explanation_and_decision_support_only", "llm_role_label": "仅用于解释与决策支撑"},
-    }
+    return _online_answer(question, snapshot, history or [], evidence, recommendations, tool_evidence, knowledge)

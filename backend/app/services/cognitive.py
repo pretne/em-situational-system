@@ -10,6 +10,7 @@ from typing import Any
 from app.config import settings
 from app.models.schemas import ForecastRequest, SituationalSnapshot
 from app.services.knowledge import load_rules
+from app.services.llm_gateway import LLMGateway
 
 
 RISK_ORDER = {"normal": 0, "mild": 1, "moderate": 2, "severe": 3, "unavailable": 4}
@@ -430,4 +431,178 @@ class CognitiveEngine:
                 "downstream_authority": "频谱管理/捷变传输控制模块",
                 "required_confirmation": ["频率规划", "链路预算", "任务优先级"],
             },
+        }
+
+
+    def causal_report(self, snapshot: SituationalSnapshot, forecast: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        payload = payload or {}
+        gateway = LLMGateway()
+        common_guardrails = {
+            "deterministic_sources": ["CognitiveEngine", "RiskEngine", "PropagationEngine", "SpectrumResource"],
+            "counterfactual_is_non_mutating": True,
+            "statistical_causality_claimed": False,
+        }
+        link = self._select_link(snapshot, payload)
+        if not link or link.risk_level.value == "normal":
+            return gateway.fallback_response(
+                "当前没有显著高风险链路，未执行证据归因。",
+                confidence=0.62,
+                guardrails=common_guardrails,
+                feature_name="evidence_attribution",
+                status="empty",
+                method="evidence_based_attribution",
+                maturity="prototype",
+                target={},
+                contributions=[],
+                evidence_chain=[],
+                counterfactual={"simulation_mode": "non_mutating_counterfactual", "experiments": []},
+                candidate_actions=[],
+                narrative_generated=False,
+            )
+
+        explain = self.explain(snapshot, {"link_id": link.link_id})
+        active_jammers = link.active_jammers or []
+        risk_reasons = next((item for item in snapshot.spectrum_resources.get("risk_explanations", []) if item.get("link_id") == link.link_id), {})
+        conflicts = risk_reasons.get("conflicts", []) or []
+        experiments: list[dict[str, Any]] = []
+
+        for item in active_jammers[:5]:
+            jammer_id = item.get("id")
+            result = self._counterfactual_links(snapshot, {"link_id": link.link_id, "jammer_id": jammer_id, "jammer_power_delta_db": -6.0})
+            outcome = next((candidate for candidate in result if candidate["link_id"] == link.link_id), None)
+            if not outcome or outcome["delta_sinr_db"] <= 0:
+                continue
+            experiments.append({
+                "factor": "active_jammer",
+                "id": jammer_id,
+                "label": f"活动干扰源 {jammer_id or '-'}",
+                "intervention": {"jammer_id": jammer_id, "jammer_power_delta_db": -6.0},
+                "baseline_sinr_db": round(link.sinr_db, 2),
+                "counterfactual_sinr_db": outcome["counterfactual_sinr_db"],
+                "delta_sinr_db": outcome["delta_sinr_db"],
+                "evidence": item,
+            })
+
+        if conflicts:
+            shift_candidates = []
+            for shift in (-500e6, -200e6, 200e6, 500e6):
+                result = self._counterfactual_links(snapshot, {"link_id": link.link_id, "frequency_shift_hz": shift})
+                outcome = next((candidate for candidate in result if candidate["link_id"] == link.link_id), None)
+                if outcome:
+                    shift_candidates.append((shift, outcome))
+            best = max(shift_candidates, key=lambda candidate: candidate[1]["delta_sinr_db"], default=None)
+            if best and best[1]["delta_sinr_db"] > 0:
+                shift, outcome = best
+                experiments.append({
+                    "factor": "spectrum_conflict",
+                    "id": f"{link.link_id}:spectrum_conflicts",
+                    "label": "频谱重叠冲突",
+                    "intervention": {"frequency_shift_hz": shift},
+                    "baseline_sinr_db": round(link.sinr_db, 2),
+                    "counterfactual_sinr_db": outcome["counterfactual_sinr_db"],
+                    "delta_sinr_db": outcome["delta_sinr_db"],
+                    "evidence": {"conflict_ids": [item.get("id") for item in conflicts[:5]], "conflicts": conflicts[:5]},
+                })
+
+        propagation = link.propagation_loss or {}
+        propagation_components = {
+            key: _safe_float(value, 0.0)
+            for key, value in propagation.items()
+            if key.endswith("_loss_db") or key.endswith("_margin_db")
+        }
+        propagation_components.pop("total_loss_db", None)
+        propagation_components.pop("free_space_loss_db", None)
+        dominant_loss = max(propagation_components.items(), key=lambda item: item[1], default=None)
+        if dominant_loss and dominant_loss[1] > 0.01:
+            delta = round(min(dominant_loss[1], 12.0), 3)
+            experiments.append({
+                "factor": "propagation_loss",
+                "id": dominant_loss[0],
+                "label": f"传播附加损耗 {dominant_loss[0]}",
+                "intervention": {"set_component_loss_db": 0.0},
+                "baseline_sinr_db": round(link.sinr_db, 2),
+                "counterfactual_sinr_db": round(link.sinr_db + delta, 2),
+                "delta_sinr_db": delta,
+                "evidence": {"component": dominant_loss[0], "loss_db": dominant_loss[1], "propagation_loss": propagation},
+            })
+
+        budget = link.link_budget or {}
+        if link.sinr_db < 15:
+            action = self._simulate_action(snapshot, link, {"type": "link_margin_probe", "tx_power_delta_db": 3.0})
+            experiments.append({
+                "factor": "link_budget_margin",
+                "id": link.link_id,
+                "label": "链路预算裕度不足",
+                "intervention": {"tx_power_delta_db": 3.0},
+                "baseline_sinr_db": action["baseline_sinr_db"],
+                "counterfactual_sinr_db": action["expected_sinr_db"],
+                "delta_sinr_db": max(0.0, action["expected_sinr_delta_db"]),
+                "evidence": {"sinr_db": link.sinr_db, "target_normal_sinr_db": 15.0, "link_budget": budget},
+            })
+
+        experiments = [item for item in experiments if item["delta_sinr_db"] > 0]
+        total_delta = sum(item["delta_sinr_db"] for item in experiments)
+        contributions = []
+        for item in experiments:
+            contributions.append({**item, "contribution": round(item["delta_sinr_db"] / total_delta, 6)})
+        contributions.sort(key=lambda item: item["contribution"], reverse=True)
+        if contributions:
+            contributions[0]["contribution"] = round(contributions[0]["contribution"] + (1.0 - sum(item["contribution"] for item in contributions)), 6)
+
+        if not contributions:
+            return gateway.fallback_response(
+                f"链路 {link.link_id} 存在风险，但固定反事实扰动未得到稳定的正向 SINR 差值，当前证据不足。",
+                evidence=explain.get("evidence_chain", []),
+                confidence=0.35,
+                guardrails=common_guardrails,
+                feature_name="evidence_attribution",
+                status="inconclusive",
+                method="evidence_based_attribution",
+                maturity="prototype",
+                target={"link_id": link.link_id, "risk_level": link.risk_level.value, "sinr_db": round(link.sinr_db, 2)},
+                contributions=[],
+                evidence_chain=explain.get("evidence_chain", []),
+                counterfactual={"simulation_mode": "non_mutating_counterfactual", "experiments": []},
+                candidate_actions=[],
+                narrative_generated=False,
+            )
+
+        top = contributions[0]
+        answer = (
+            f"链路 {link.link_id} 的首要证据归因是{top['label']}。固定反事实扰动使 SINR 改善 "
+            f"{top['delta_sinr_db']:.2f} dB；该结果是可复现的原型归因，不代表统计因果证明。"
+        )
+        what_if = self.what_if(snapshot, forecast, {"link_id": link.link_id, "frequency_shift_hz": payload.get("frequency_shift_hz", 200e6)})
+        llm_args = {
+            "evidence": explain.get("evidence_chain", []),
+            "recommendations": what_if.get("recommendations", []),
+            "guardrails": common_guardrails,
+            "feature_name": "evidence_attribution",
+        }
+        include_narrative = bool(payload.get("include_llm_narrative", True))
+        if include_narrative:
+            llm = gateway.chat(
+                [
+                    {"role": "system", "content": "你是电磁态势证据归因报告助手。只能复述给定的确定性证据和反事实差值，必须说明这不是统计因果证明，不得编造实体。"},
+                    {"role": "user", "content": json.dumps({"target": link.link_id, "contributions": contributions[:6], "evidence": explain.get("evidence_chain", [])[:4]}, ensure_ascii=False)},
+                ],
+                fallback_answer=answer,
+                **llm_args,
+            )
+        else:
+            llm = gateway.fallback_response(answer, **llm_args)
+        return {
+            **llm,
+            "status": "ok",
+            "method": "evidence_based_attribution",
+            "maturity": "prototype",
+            "timestamp": snapshot.timestamp.isoformat(),
+            "scenario_id": snapshot.scenario_id,
+            "target": {"link_id": link.link_id, "risk_level": link.risk_level.value, "sinr_db": round(link.sinr_db, 2)},
+            "answer": llm.get("answer") or answer,
+            "contributions": contributions,
+            "evidence_chain": explain.get("evidence_chain", []),
+            "counterfactual": {"simulation_mode": "non_mutating_counterfactual", "baseline_sinr_db": round(link.sinr_db, 2), "experiments": experiments},
+            "candidate_actions": what_if.get("candidate_actions", [])[:8],
+            "narrative_generated": include_narrative and not llm.get("fallback_used", True),
         }

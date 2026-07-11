@@ -4,9 +4,6 @@ function candidateBaseUrls() {
   const bases = [];
   const origin = window.location.origin;
   if (origin && origin !== 'null' && origin.startsWith('http')) bases.push(origin);
-  if (window.location.hostname && window.location.hostname !== '127.0.0.1' && window.location.hostname !== 'localhost') {
-    bases.push(`${window.location.protocol}//${window.location.hostname}:8000`);
-  }
   bases.push('http://127.0.0.1:8000', 'http://localhost:8000');
   return [...new Set(bases.filter(Boolean))];
 }

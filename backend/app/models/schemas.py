@@ -1,8 +1,8 @@
-﻿"""Pydantic models for API and internal data exchange."""
+"""Pydantic models for API and internal data exchange."""
 
 from datetime import datetime
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -258,6 +258,27 @@ class ScenarioModeStatus(BaseModel):
 
 
 
+
+class LLMScenarioDraftRequest(BaseModel):
+    prompt: str = ""
+    allow_online_llm: bool = True
+
+
+class LLMScenarioValidateRequest(BaseModel):
+    draft: dict[str, Any]
+
+
+class LLMCausalReportRequest(BaseModel):
+    link_id: str | None = None
+    time_window_s: int = Field(300, ge=30, le=3600)
+    include_llm_narrative: bool = True
+
+
+class LLMReportRequest(BaseModel):
+    focus: Literal["current_situation", "selected_link"] = "current_situation"
+    link_id: str | None = None
+    include_llm_narrative: bool = True
+
 class ExperimentConfig(BaseModel):
     name: str = "research_validation"
     scenario_paths: list[str] = Field(default_factory=lambda: ["tle_online_v0.json"], min_length=1)
@@ -359,5 +380,3 @@ class ExperimentRun(BaseModel):
     exports: list[ExperimentExportPayload] = Field(default_factory=list)
     result_dir: str = ""
     errors: list[str] = Field(default_factory=list)
-
-

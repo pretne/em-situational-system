@@ -17,6 +17,10 @@ from app.models.schemas import (
     ExperimentConfig,
     ForecastRequest,
     ImportScenarioRequest,
+    LLMCausalReportRequest,
+    LLMReportRequest,
+    LLMScenarioDraftRequest,
+    LLMScenarioValidateRequest,
     PredictionRequest,
     ScenarioModeRequest,
 )
@@ -339,6 +343,37 @@ def cognitive_what_if(payload: dict = Body(default={})):
 def cognitive_recommend(payload: dict = Body(default={})):
     try:
         return sim_manager.cognitive_recommend(payload)
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc))
+
+@router.post("/llm/scenario/draft")
+def llm_scenario_draft(req: LLMScenarioDraftRequest):
+    try:
+        return sim_manager.llm_scenario_draft(req.prompt, allow_online_llm=req.allow_online_llm)
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.post("/llm/scenario/validate")
+def llm_scenario_validate(req: LLMScenarioValidateRequest):
+    try:
+        return sim_manager.llm_scenario_validate(req.draft)
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.post("/llm/causal/report")
+def llm_causal_report(req: LLMCausalReportRequest):
+    try:
+        return sim_manager.llm_causal_report(req.model_dump(mode="json"))
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.post("/llm/report")
+def llm_report(req: LLMReportRequest):
+    try:
+        return sim_manager.llm_report(req.model_dump(mode="json"))
     except RuntimeError as exc:
         raise HTTPException(400, str(exc))
 
@@ -808,6 +843,25 @@ def compat_export_report():
     return sim_manager.report_export()
 
 
+@compat_router.post("/llm/scenario/draft")
+def compat_llm_scenario_draft(payload: dict = Body(default={})):
+    return sim_manager.llm_scenario_draft(str(payload.get("prompt") or ""), allow_online_llm=bool(payload.get("allow_online_llm", True)))
+
+
+@compat_router.post("/llm/scenario/validate")
+def compat_llm_scenario_validate(payload: dict = Body(default={})):
+    return sim_manager.llm_scenario_validate(payload.get("draft") or payload)
+
+
+@compat_router.post("/llm/causal/report")
+def compat_llm_causal_report(payload: dict = Body(default={})):
+    return sim_manager.llm_causal_report(payload)
+
+
+@compat_router.post("/llm/report")
+def compat_llm_report(payload: dict = Body(default={})):
+    return sim_manager.llm_report(payload)
+
 @compat_router.get("/agent/status")
 def compat_agent_status():
     return agent_status()
@@ -835,5 +889,3 @@ def compat_cognitive_what_if(payload: dict = Body(default={})):
 @compat_router.post("/cognitive/recommend")
 def compat_cognitive_recommend(payload: dict = Body(default={})):
     return sim_manager.cognitive_recommend(payload)
-
-

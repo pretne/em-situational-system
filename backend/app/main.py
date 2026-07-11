@@ -1,8 +1,14 @@
 """FastAPI application entry point."""
 
+from pathlib import Path
+
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+
+# Load local, git-ignored runtime configuration before importing service modules.
+load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 
 from app.api.routes import compat_router, router
 from app.config import settings

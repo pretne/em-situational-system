@@ -16,6 +16,17 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
     function formatValue(v,d=2,unit=''){return Number.isFinite(Number(v))?`${Number(v).toFixed(d)}${unit}`:'-'}
     function formatBer(v){const n=Number(v);if(!Number.isFinite(n))return '-';return n<0.001?n.toExponential(2):n.toFixed(6)}
     function formatList(items){return (items||[]).filter(Boolean).join(', ')||'-'}
+    function renderSafePanel(target,meta,sections=[]){
+      if(!target)return;
+      target.replaceChildren();
+      const status=document.createElement('div');status.className='subtle';status.textContent=meta||'-';target.appendChild(status);
+      sections.forEach(section=>{
+        const heading=document.createElement('div');heading.className='mini-title';heading.textContent=section.title||'';target.appendChild(heading);
+        const body=document.createElement('div');body.className=section.subtle===false?'':'subtle';body.style.whiteSpace='pre-wrap';
+        body.textContent=Array.isArray(section.content)?section.content.filter(Boolean).join('\n'):String(section.content??'-');target.appendChild(body);
+      });
+    }
+    function llmMeta(result,label){return `${label} | ${result.status||'-'} | ${result.mode||'-'} | ${result.provider||'-'} | confidence=${formatNumber(result.confidence,2)} | ${formatNumber(result.latency_ms,1)} ms | fallback=${Boolean(result.fallback_used)}`}
     function firstDefined(...items){return items.find(i=>i!==undefined&&i!==null&&i!=='')}
     function clampPage(page,totalPages){return Math.min(Math.max(Number(page)||1,1),Math.max(totalPages,1))}
     function paginateItems(items,page,pageSize){const totalPages=Math.max(Math.ceil(items.length/pageSize),1);const safePage=clampPage(page,totalPages);const start=(safePage-1)*pageSize;return {items:items.slice(start,start+pageSize),page:safePage,totalPages,total:items.length}}
@@ -330,9 +341,7 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
     async function refreshAgentStatus(){
       const target=document.getElementById('agentAnswer');
       const status=await api('/api/v1/agent/status');
-      if(target){
-        target.innerHTML=`<div>模式 ${status.mode} | ${status.provider} | ${status.model}</div><div class="subtle">${status.security_note||'密钥仅由后端读取。'}</div>`;
-      }
+      renderSafePanel(target,`模型状态 | ${status.mode} | ${status.provider} | ${status.model}`,[{title:'安全说明',content:status.security_note||'密钥仅由后端读取。'}]);
     }
 
     async function askAgentQuick(question){
@@ -343,27 +352,35 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
     async function askAgent(){
       const question=document.getElementById('agentQuestion')?.value||'';
       const target=document.getElementById('agentAnswer');
-      if(target)target.innerHTML='<div>分析中...</div>';
+      if(target)target.textContent='分析中...';
       const result=await api('/api/v1/agent/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,include_context:true,history:[]})});
       if(target){
-        const evidence=(result.evidence||[]).slice(0,4).map(i=>`${i.type||'证据'} ${i.link_id||i.id||''}: SINR ${formatNumber(i.sinr_db,1)} dB, 风险 ${i.risk_level||'-'}`).join('<br/>')||'暂无证据条目';
-        const rec=(result.recommendations||[]).map(i=>`建议：${i}`).join('<br/>')||'暂无建议';
-        const knowledge=(result.knowledge||[]).slice(0,4).map(i=>`${i.title||i.id||'知识规则'}：${i.summary||i.text||''}`).join('<br/>')||'暂无知识规则';
-        const warning=result.warning?`<div class="subtle">${result.warning}</div>`:'';
-        target.innerHTML=`<div class="subtle">${result.mode} | ${result.provider||'-'} | ${result.model||'-'}</div><div class="mini-title">答案</div><div>${result.answer||'-'}</div><div class="mini-title">证据</div><div class="subtle">${evidence}</div><div class="mini-title">建议</div><div class="subtle">${rec}</div><div class="mini-title">知识规则</div><div class="subtle">${knowledge}</div>${warning}`;
+        const evidence=(result.evidence||[]).slice(0,4).map(i=>`${i.type||'证据'} ${i.link_id||i.id||''}: SINR ${formatNumber(i.sinr_db,1)} dB, 风险 ${i.risk_level||'-'}`);
+        const rec=(result.recommendations||[]).map(i=>`建议：${typeof i==='string'?i:JSON.stringify(i)}`);
+        const knowledge=(result.knowledge||[]).slice(0,4).map(i=>`${i.title||i.id||'知识规则'}：${i.summary||i.text||''}`);
+        renderSafePanel(target,llmMeta(result,'态势问答'),[
+          {title:'答案',content:result.answer||'-',subtle:false},{title:'证据',content:evidence.length?evidence:'暂无证据条目'},
+          {title:'建议',content:rec.length?rec:'暂无建议'},{title:'知识规则',content:knowledge.length?knowledge:'暂无知识规则'},
+          ...(result.warning?[{title:'降级说明',content:result.warning}]:[]),
+        ]);
       }
     }
     function renderCognitiveResult(title,result){
       const target=document.getElementById('agentAnswer');
       if(!target)return;
-      const evidence=(result.evidence_chain||[]).slice(0,5).map(i=>`${i.type||'证据'} ${i.link_id||i.target?.link_id||''} ${i.risk_level||''}`).join('<br/>')||'暂无证据链';
-      const recommendations=(result.recommendations||result.counterfactual?.affected_links||[]).slice(0,5).map(i=>typeof i==='string'?i:`${i.link_id||'-'} | ${i.current_risk_label||i.counterfactual_risk_label||i.current_risk_level||i.counterfactual_risk_level||'-'} | ${formatNumber(i.current_sinr_db??i.counterfactual_sinr_db??i.delta_sinr_db,2)}`).join('<br/>')||'暂无建议或影响项';
-      const actions=(result.candidate_actions||[]).slice(0,5).map(i=>`${i.link_id||'-'} | ${i.type||'-'} | ΔSINR ${formatNumber(i.expected_sinr_delta_db,2)} dB | 风险下降 ${i.risk_reduction??'-'} | 置信度 ${formatNumber(i.confidence,2)}`).join('<br/>')||'暂无候选动作';
-      const pareto=(result.pareto_front||[]).slice(0,4).map(i=>`${i.link_id||'-'} / ${i.type||'-'} / ${i.expected_risk_label||i.expected_risk_level||'-'}`).join('<br/>')||'暂无 Pareto 前沿';
-      const research=[result.method_used?`方法：${result.method_used}`:'',result.constraint_pass_rate!=null?`物理约束通过率：${formatNumber(result.constraint_pass_rate*100,1)}%`:'',result.physics_penalty!=null?`物理惩罚：${formatNumber(result.physics_penalty,3)}`:''].filter(Boolean).join('<br/>');
-      const knowledge=(result.knowledge||[]).slice(0,4).map(i=>`${i.title||i.id||i.source||'知识记录'}: ${(i.summary||i.rule||'').slice(0,120)}`).join('<br/>')||'暂无 RAG 记录';
+      const evidence=(result.evidence_chain||[]).slice(0,5).map(i=>`${i.type||'证据'} ${i.link_id||i.target?.link_id||''} ${i.risk_level||''}`);
+      const recommendations=(result.recommendations||result.counterfactual?.affected_links||[]).slice(0,5).map(i=>typeof i==='string'?i:`${i.link_id||'-'} | ${i.current_risk_label||i.counterfactual_risk_label||i.current_risk_level||i.counterfactual_risk_level||'-'} | ${formatNumber(i.current_sinr_db??i.counterfactual_sinr_db??i.delta_sinr_db,2)}`);
+      const actions=(result.candidate_actions||[]).slice(0,5).map(i=>`${i.link_id||'-'} | ${i.type||'-'} | ΔSINR ${formatNumber(i.expected_sinr_delta_db,2)} dB | 风险下降 ${i.risk_reduction??'-'} | 置信度 ${formatNumber(i.confidence,2)}`);
+      const pareto=(result.pareto_front||[]).slice(0,4).map(i=>`${i.link_id||'-'} / ${i.type||'-'} / ${i.expected_risk_label||i.expected_risk_level||'-'}`);
+      const research=[result.method?`方法：${result.method}`:'',result.maturity?`成熟度：${result.maturity}`:'',result.method_used?`方法：${result.method_used}`:'',result.constraint_pass_rate!=null?`物理约束通过率：${formatNumber(result.constraint_pass_rate*100,1)}%`:'',result.physics_penalty!=null?`物理惩罚：${formatNumber(result.physics_penalty,3)}`:''].filter(Boolean);
+      const knowledge=(result.knowledge||[]).slice(0,4).map(i=>`${i.title||i.id||i.source||'知识记录'}: ${(i.summary||i.rule||'').slice(0,120)}`);
       const guard=JSON.stringify(result.guardrails||{},null,0);
-      target.innerHTML=`<div class="subtle">${title} | ${result.status||'-'} | ${result.scenario_id||'-'}</div><div class="mini-title">答案</div><div>${result.answer||'-'}</div><div class="mini-title">证据</div><div class="subtle">${evidence}</div><div class="mini-title">建议 / 影响</div><div class="subtle">${recommendations}</div><div class="mini-title">科研验证</div><div class="subtle">${research||'已生成候选动作和证据链'}<br/>候选动作：<br/>${actions}<br/>Pareto 前沿：<br/>${pareto}</div><div class="mini-title">知识检索 / 护栏</div><div class="subtle">${knowledge}<br/>${guard}</div>`;
+      renderSafePanel(target,llmMeta(result,title),[
+        {title:'答案',content:result.answer||'-',subtle:false},{title:'证据',content:evidence.length?evidence:'暂无证据链'},
+        {title:'建议 / 影响',content:recommendations.length?recommendations:'暂无建议或影响项'},
+        {title:'科研验证',content:[...(research.length?research:['已生成候选动作和证据链']),'候选动作：',...(actions.length?actions:['暂无候选动作']),'Pareto 前沿：',...(pareto.length?pareto:['暂无 Pareto 前沿'])]},
+        {title:'知识检索 / 护栏',content:[...(knowledge.length?knowledge:['暂无 RAG 记录']),guard]},
+      ]);
     }
     async function runCognitiveExplain(){
       const payload={link_id:state.selectedLinkId||undefined};
@@ -380,7 +397,47 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
       const result=await api('/api/v1/cognitive/recommend',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       renderCognitiveResult('决策建议',result);
     }
-    function optionalNumber(id, scale=1){const raw=document.getElementById(id)?.value?.trim();if(!raw)return null;const n=Number(raw);return Number.isFinite(n)?n*scale:null}
+    async function runCausalReport(){
+      const payload={link_id:state.selectedLinkId||undefined,time_window_s:300,include_llm_narrative:true};
+      const result=await api('/api/v1/llm/causal/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      renderCognitiveResult('因果归因',result);
+    }
+    function renderScenarioDraftResult(result){
+      const target=document.getElementById('agentAnswer');
+      if(!target)return;
+      const validation=result.validation||{};
+      const draft=result.draft||{};
+      const issues=(validation.issues||[]).map(i=>`${i.level||'-'} | ${i.path||'-'} | ${i.message||'-'}`);
+      const jammers=(draft.jammers||[]).slice(0,4).map(i=>`${i.id} | ${i.jamming_style} | ${formatValue((i.center_freq_hz||0)/1e9,2,' GHz')} | ${formatValue(i.tx_power_dbm,1,' dBm')}`);
+      const constellation=draft.constellation||{};
+      renderSafePanel(target,llmMeta(result,'NL2Scene'),[
+        {title:'草案摘要',content:result.answer||'-',subtle:false},
+        {title:'星座 / 地面站 / 干扰',content:[`${constellation.planes||0} 面 x ${constellation.sats_per_plane||0} 星 | 高度 ${formatValue(constellation.altitude_km,1,' km')} | 倾角 ${formatValue(constellation.inclination_deg,1,'°')}`,`地面站 ${(draft.ground_stations||[]).length} 个 | 干扰源 ${(draft.jammers||[]).length} 个`,...(jammers.length?jammers:['暂无干扰源'])]},
+        {title:'默认值 / 待确认',content:[`默认字段：${(validation.defaulted_fields||[]).join(', ')||'无'}`,...(validation.pending_confirmations||[])]},
+        {title:'校验与护栏',content:[...(issues.length?issues:['暂无校验问题']),JSON.stringify(result.guardrails||{})]},
+      ]);
+    }
+    async function draftScenarioFromText(){
+      const prompt=document.getElementById('agentQuestion')?.value||'生成 50 颗卫星、1 个地面站、1 个 14GHz 同频干扰源的演示场景';
+      const target=document.getElementById('agentAnswer');
+      if(target)target.textContent='生成场景草案中...';
+      const result=await api('/api/v1/llm/scenario/draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,allow_online_llm:true})});
+      renderScenarioDraftResult(result);
+    }
+    async function runSmartReport(){
+      const result=await api('/api/v1/llm/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({focus:'current_situation',include_llm_narrative:true})});
+      const target=document.getElementById('agentAnswer');
+      if(!target)return;
+      const report=result.report||{};
+      const causal=result.causal||{};
+      const affected=(report.affected_links||[]).slice(0,5).map(i=>`${i.link_id} | ${i.risk_level} | SINR ${formatNumber(i.sinr_db,2)} dB`);
+      const attribution=(causal.contributions||[]).slice(0,3).map(i=>`${i.label}: ${formatPercent(i.contribution)} / ΔSINR ${formatNumber(i.delta_sinr_db,2)} dB`);
+      renderSafePanel(target,llmMeta(result,'智能报告'),[
+        {title:'摘要',content:result.answer||'-',subtle:false},{title:'重点链路',content:affected.length?affected:'暂无重点链路'},
+        {title:'证据归因',content:[`目标 ${causal.target?.link_id||'-'} | ${causal.method||'-'} | ${causal.maturity||'-'}`,...(attribution.length?attribution:['暂无可用归因'])]},
+        {title:'限制 / 护栏',content:[...(report.limitations||[]),JSON.stringify(result.guardrails||{})]},
+      ]);
+    }    function optionalNumber(id, scale=1){const raw=document.getElementById(id)?.value?.trim();if(!raw)return null;const n=Number(raw);return Number.isFinite(n)?n*scale:null}
     function setPanelHtml(id, html){const target=document.getElementById(id);if(target)target.innerHTML=html}
     async function refreshInterOpsPanels(){
       const [orbit, feedback]=await Promise.all([api('/api/v1/orbit/catalog').catch(()=>null),api('/api/v1/feedback/list?limit=3').catch(()=>null)]);
@@ -472,6 +529,17 @@ function initResizableLayout(){
     document.querySelectorAll('.panel').forEach(item=>panelObserver.observe(item));
   }
 }
+function organizeLlmPilotActions(){
+  const card=document.querySelector('.agent-card');
+  const textarea=card?.querySelector('#agentQuestion');
+  if(!card||!textarea||card.querySelector('.llm-pilot-actions'))return;
+  const caption=document.createElement('div');caption.className='field-caption';caption.textContent='首期可演示闭环';
+  const actions=document.createElement('div');actions.className='button-row llm-pilot-actions';
+  ['draftScenarioFromText()','runCausalReport()','runSmartReport()'].forEach(handler=>{
+    const button=card.querySelector(`button[onclick="${handler}"]`);if(button)actions.appendChild(button);
+  });
+  textarea.before(caption,actions);
+}
 function exposeDashboardActions(){
   Object.assign(window,{
     setScenarioMode,
@@ -497,6 +565,9 @@ function exposeDashboardActions(){
     runCognitiveExplain,
     runCognitiveWhatIf,
     runCognitiveRecommend,
+    runCausalReport,
+    draftScenarioFromText,
+    runSmartReport,
     refreshInterOpsPanels,
     generateConstellationFromUi,
     loadDemoOrbitElements,
@@ -518,6 +589,7 @@ export function initDashboardPage(){
   exposeDashboardActions();
   initPageTabs();
   initResizableLayout();
+  organizeLlmPilotActions();
   document.addEventListener('click',event=>{const row=event.target.closest?.('.link-row[data-link-id]');if(!row)return;selectLink(row.dataset.linkId)});
   window.addEventListener('resize',resizeCharts);
   initViewer();

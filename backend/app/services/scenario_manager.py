@@ -30,6 +30,8 @@ from app.services.data_source import DataSourceService
 from app.services.feedback import feedback_count, list_feedback, submit_feedback
 from app.services.heatmap import build_situation_heatmap
 from app.services.jammer import JammerEngine
+from app.services.llm_gateway import LLMGateway
+from app.services.nl2scene import nl2scene_service
 from app.services.orbit import OrbitEngine, generate_orbital_elements_constellation, generate_walker_constellation, load_satellites_from_tle_text
 from app.services.prediction import PredictionEngine
 from app.services.propagation import ITU_REFERENCES, PropagationEngine
@@ -677,9 +679,9 @@ class SimulationManager:
         return {
             "scale": {"tested_scenarios": [50, 500, 1000, 3000], "rendered_satellite_limit": 300, "rendered_link_limit": 240},
             "propagation": ["P.525", "P.676", "P.618", "P.838", "BER", "capacity", "availability", "physical_consistency"],
-            "apis": ["/generate_constellation", "/tle/load", "/tle/catalog", "/orbit/load", "/orbit/catalog", "/get_itu_references", "/feedback/submit", "/feedback/list", "/query", "/spectrum/resources", "/spectrum/conflicts", "/heatmap/situation", "/prediction/forecast", "/agent/chat", "/cognitive/explain", "/cognitive/what-if", "/cognitive/recommend", "/export/batch", "/stream/snapshot"],
+            "apis": ["/generate_constellation", "/tle/load", "/tle/catalog", "/orbit/load", "/orbit/catalog", "/get_itu_references", "/feedback/submit", "/feedback/list", "/query", "/spectrum/resources", "/spectrum/conflicts", "/heatmap/situation", "/prediction/forecast", "/agent/chat", "/llm/scenario/draft", "/llm/scenario/validate", "/llm/causal/report", "/llm/report", "/cognitive/explain", "/cognitive/what-if", "/cognitive/recommend", "/export/batch", "/stream/snapshot"],
             "agent": agent_status(),
-            "cognitive": {"graph": str(self.cognitive.graph_path), "interfaces": ["/cognitive/explain", "/cognitive/what-if", "/cognitive/recommend"], "research_methods": ["pc_mae", "dynamic_graph_trend", "counterfactual_action_search"]},
+            "cognitive": {"graph": str(self.cognitive.graph_path), "interfaces": ["/cognitive/explain", "/cognitive/what-if", "/cognitive/recommend", "/llm/causal/report"], "research_methods": ["pc_mae", "dynamic_graph_trend", "counterfactual_action_search"]},
             "feedback": {"samples": feedback_count(), "interfaces": ["/feedback/submit", "/feedback/list"]},
             "orbit_inputs": ["walker", "tle", "orbital_elements"],
         }
@@ -771,6 +773,112 @@ class SimulationManager:
         tool_context = self._agent_tool_context(req.question) if req.include_context and self.scenario else {}
         return chat_with_agent(req.question, snapshot=snap, history=req.history, tool_context=tool_context)
 
+    def llm_scenario_draft(self, prompt: str, allow_online_llm: bool = True) -> dict:
+        if not self.scenario:
+            raise RuntimeError("No scenario loaded")
+        return nl2scene_service.draft(prompt, self.scenario, allow_online_llm=allow_online_llm)
+
+    def llm_scenario_validate(self, draft: dict) -> dict:
+        return nl2scene_service.validate(draft)
+
+    def llm_causal_report(self, payload: dict | None = None) -> dict:
+        if not self.scenario:
+            raise RuntimeError("No scenario loaded")
+        forecast = self.forecast(ForecastRequest(horizons_s=[30, 60, 300, 600]))
+        return self.cognitive.causal_report(self.get_snapshot(), forecast, payload or {})
+
+    def llm_report(self, payload: dict | None = None) -> dict:
+        if not self.scenario:
+            raise RuntimeError("No scenario loaded")
+        payload = payload or {}
+        focus = str(payload.get("focus") or "current_situation")
+        if focus not in {"current_situation", "selected_link"}:
+            raise RuntimeError("Unsupported report focus; use current_situation or selected_link")
+        link_id = payload.get("link_id")
+        if focus == "selected_link" and not link_id:
+            raise RuntimeError("link_id is required when focus=selected_link")
+
+        raw_report = self.report_export()
+        snapshot = self.get_snapshot()
+        selected = next((link for link in snapshot.links if link.link_id == link_id), None) if link_id else None
+        if focus == "selected_link" and selected is None:
+            raise RuntimeError(f"Unknown link_id: {link_id}")
+        causal_payload = {"link_id": link_id, "include_llm_narrative": False} if link_id else {"include_llm_narrative": False}
+        attribution = self.llm_causal_report(causal_payload)
+        affected_links = raw_report.get("affected_links", [])
+        if selected is not None:
+            selected_payload = {
+                "link_id": selected.link_id,
+                "link_type": selected.link_type.value,
+                "risk_level": selected.risk_level.value,
+                "sinr_db": round(selected.sinr_db, 2),
+                "center_freq_hz": selected.center_freq_hz,
+                "active_jammers": selected.active_jammers[:3],
+            }
+            affected_links = [selected_payload]
+        priority_ids = [item.get("link_id") for item in affected_links[:5] if item.get("link_id")]
+        jammer_ids = sorted({item.get("id") for link in affected_links for item in link.get("active_jammers", []) if item.get("id")})
+        conflict_summary = raw_report.get("spectrum_conflict_summary", {})
+        prediction = raw_report.get("prediction", {})
+        deterministic_recommendations = [
+            "优先复核最低 SINR 链路及其链路预算。",
+            "频率或功率调整必须提交下游频谱/链路管控模块确认。",
+        ]
+        structured_report = {
+            "scene_time": {"scenario_id": raw_report.get("scenario_id"), "timestamp": raw_report.get("timestamp")},
+            "risk_summary": raw_report.get("summary", {}),
+            "affected_links": affected_links[:10],
+            "spectrum_conflicts": {"summary": conflict_summary, "top_items": raw_report.get("top_spectrum_conflicts", [])[:8]},
+            "attribution": {
+                "status": attribution.get("status"),
+                "method": attribution.get("method"),
+                "target": attribution.get("target", {}),
+                "contributions": attribution.get("contributions", [])[:6],
+            },
+            "prediction_trend": prediction.get("link_risk_evolution", []),
+            "recommendations": deterministic_recommendations,
+            "limitations": [
+                "证据归因为原型方法，不代表统计因果证明。",
+                "报告仅用于解释和决策支撑，不直接执行控制动作。",
+                "在线模型不可用时自动使用确定性本地摘要。",
+            ],
+            "claims": [
+                {"kind": "model_fact", "text": f"当前重点链路 {len(affected_links)} 条。", "source_ids": priority_ids},
+                {"kind": "model_fact", "text": f"当前频谱冲突 {conflict_summary.get('conflict_count', 0)} 项。", "source_ids": [raw_report.get("scenario_id")]},
+                {"kind": "rule_inference", "text": attribution.get("answer", "当前无可用归因。"), "source_ids": [attribution.get("target", {}).get("link_id"), *jammer_ids]},
+            ],
+        }
+        fallback = (
+            f"当前场景 {raw_report.get('scenario_id')}：重点链路 {len(affected_links)} 条，"
+            f"频谱冲突 {conflict_summary.get('conflict_count', 0)} 项。"
+            "建议优先复核最低 SINR 链路、主导干扰源和预测窗口中的风险演化。"
+        )
+        gateway = LLMGateway()
+        common = {
+            "fallback_answer": fallback,
+            "evidence": [
+                {"type": "report_export", "scenario_id": raw_report.get("scenario_id"), "link_ids": priority_ids},
+                {"type": "evidence_attribution", "target": attribution.get("target", {}), "jammer_ids": jammer_ids},
+                {"type": "prediction", "horizons_s": [item.get("horizon_sec") for item in prediction.get("link_risk_evolution", [])]},
+            ],
+            "recommendations": ["报告仅作为决策支撑，处置动作需由外部频谱/链路管控确认。"],
+            "guardrails": {"deterministic_sources": ["RiskEngine", "PredictionEngine", "CognitiveEngine", "ReportExport"], "narrative_cannot_add_facts": True},
+            "feature_name": "situational_report",
+            "report": structured_report,
+            "causal": attribution,
+        }
+        include_narrative = bool(payload.get("include_llm_narrative", True))
+        if include_narrative:
+            response = gateway.chat(
+                [
+                    {"role": "system", "content": "你是电磁态势报告助手。只能复述结构化报告中的事实，必须区分模型事实、规则推断和表述，不得新增任何实体或数值。"},
+                    {"role": "user", "content": json.dumps({"focus": focus, "report": structured_report}, ensure_ascii=False, default=str)[:7000]},
+                ],
+                **common,
+            )
+        else:
+            response = gateway.fallback_response(fallback, **{key: value for key, value in common.items() if key != "fallback_answer"})
+        return {**response, "status": "ok", "focus": focus, "narrative_generated": include_narrative and not response.get("fallback_used", True)}
     def export_downstream_payload(self) -> dict:
         snap = self.get_snapshot()
         high_risk = [link for link in snap.links if link.risk_level.value in ("severe", "unavailable")]

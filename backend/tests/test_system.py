@@ -722,3 +722,93 @@ def test_frontend_static_contracts_and_alignment_doc():
     for phrase in ["inter-compatible", "实时 24 小时时间轴", "频谱四视图", "原有前端 UI 风格", "不新增模块抽屉", "链路预算", "频谱过滤", "风险溯源", "报告导出"]:
         assert phrase in alignment
 
+
+
+def test_llm_gateway_response_contract_offline(manager, monkeypatch):
+    from app.models.schemas import AgentChatRequest
+
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    answer = manager.agent_chat(AgentChatRequest(question="为什么当前链路风险升高？"))
+
+    assert answer["mode"] == "offline"
+    assert answer["fallback_used"] is True
+    assert "token_usage" in answer
+    assert answer["confidence"] > 0
+    assert answer["guardrails"]["no_direct_control"] is True
+
+
+def test_llm_nl2scene_draft_and_validate(manager, monkeypatch):
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+
+    draft = manager.llm_scenario_draft("生成50颗卫星、2个地面站、1个14GHz同频干扰源，功率42dBm", allow_online_llm=False)
+    assert draft["fallback_used"] is True
+    assert draft["validation"]["valid"] is True
+    assert draft["draft"]["constellation"]["planes"] >= 1
+    assert len(draft["draft"]["ground_stations"]) == 2
+    assert len(draft["draft"]["jammers"]) == 1
+    assert draft["guardrails"]["draft_only"] is True
+
+    valid = manager.llm_scenario_validate(draft["draft"])
+    assert valid["valid"] is True
+
+    invalid_draft = json.loads(json.dumps(draft["draft"]))
+    invalid_draft["jammers"][0]["center_freq_hz"] = 40e9
+    invalid = manager.llm_scenario_validate(invalid_draft)
+    assert invalid["valid"] is False
+    assert any("12-28 GHz" in item["message"] for item in invalid["issues"])
+
+
+def test_llm_causal_and_smart_report(manager, monkeypatch):
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    for _ in range(2):
+        manager.step()
+
+    report = manager.llm_causal_report({})
+    assert report["status"] in {"ok", "empty"}
+    assert report["guardrails"]["no_direct_control"] is True
+    assert "token_usage" in report
+    if report["status"] == "ok":
+        assert report["contributions"]
+        assert report["evidence_chain"]
+        assert "counterfactual" in report
+
+    smart = manager.llm_report({"focus": "current_situation"})
+    assert smart["status"] == "ok"
+    assert smart["report"]["affected_links"] is not None
+    assert smart["guardrails"]["no_direct_control"] is True
+    assert smart["fallback_used"] is True
+
+
+def test_llm_http_routes(manager, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.services.scenario_manager import sim_manager
+
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    scenario_path = Path(__file__).resolve().parents[2] / "data" / "scenarios" / "demo_leo_v0.json"
+    sim_manager.load_scenario(scenario_path)
+    client = TestClient(app)
+
+    draft = client.post("/api/v1/llm/scenario/draft", json={"prompt": "50颗卫星 1个地面站 1个14GHz同频干扰源"})
+    assert draft.status_code == 200
+    draft_data = draft.json()
+    assert draft_data["validation"]["valid"] is True
+
+    validation = client.post("/api/v1/llm/scenario/validate", json={"draft": draft_data["draft"]})
+    assert validation.status_code == 200
+    assert validation.json()["valid"] is True
+
+    causal = client.post("/api/v1/llm/causal/report", json={})
+    assert causal.status_code == 200
+    assert causal.json()["guardrails"]["no_direct_control"] is True
+
+    unsupported = client.post("/api/v1/llm/report", json={"focus": "pytest"})
+    assert unsupported.status_code == 422
+
+    smart = client.post("/api/v1/llm/report", json={"focus": "current_situation", "include_llm_narrative": False})
+    assert smart.status_code == 200
+    assert smart.json()["status"] == "ok"
