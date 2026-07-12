@@ -15,6 +15,11 @@ from app.services.llm_gateway import LLMGateway
 
 RISK_ORDER = {"normal": 0, "mild": 1, "moderate": 2, "severe": 3, "unavailable": 4}
 RISK_LABELS = {"normal": "正常", "mild": "轻微", "moderate": "中等", "severe": "严重", "unavailable": "不可用"}
+ATTRIBUTION_STATUS_LABELS = {
+    "ok": "已完成",
+    "empty": "无高风险目标",
+    "inconclusive": "证据不足",
+}
 
 
 
@@ -76,9 +81,17 @@ class CognitiveEngine:
             for item in values:
                 haystack = json.dumps(item, ensure_ascii=False).lower()
                 score = sum(1 for token in text.replace("/", " ").replace("-", " ").split() if token and token in haystack)
-                if score or any(key in text for key in ["risk", "sinr", "spectrum", "what", "recommend", "forecast", "physics"]):
+                # Always include rules if query is generic or matches common keywords
+                if score or any(key in text for key in ["risk", "sinr", "spectrum", "what", "recommend", "forecast", "physics", "decision", "explain", "attribution", "report", "counterfactual", "evidence", "conflict", "jammer", "link", "interfer"]):
                     records.append({"source": f"rules:{category}", "score": score, **item})
         records.sort(key=lambda item: item.get("score", 0), reverse=True)
+        # Always return at least some rules even for zero-match queries
+        if not records:
+            for category, values in rules.items():
+                if not isinstance(values, list):
+                    continue
+                for item in values[:2]:
+                    records.append({"source": f"rules:{category}", "score": 0, **item})
         return [{k: v for k, v in item.items() if k != "score"} for item in records[:limit]]
 
     def snapshot_graph_facts(self, snapshot: SituationalSnapshot, limit: int = 80) -> list[dict[str, Any]]:
@@ -139,7 +152,7 @@ class CognitiveEngine:
         payload = payload or {}
         link = self._select_link(snapshot, payload)
         if not link:
-            return {"status": "empty", "answer": "当前没有可用于认知解释的链路。", "evidence_chain": []}
+            return {"status": "empty", "answer": "当前没有可用于认知解释的链路。", "evidence_chain": [], "knowledge": []}
         risk_explanations = snapshot.spectrum_resources.get("risk_explanations", [])
         reason = next((item for item in risk_explanations if item.get("link_id") == link.link_id), {})
         conflicts = reason.get("conflicts") or [
@@ -414,7 +427,7 @@ class CognitiveEngine:
             })
         candidate_actions = self._candidate_actions(snapshot, payload)
         pareto_front = self._pareto_front(candidate_actions)
-        knowledge = self.retrieve("decision guardrail spectrum conflict feedback", limit=6)
+        knowledge = self.retrieve("decision guardrail spectrum conflict feedback recommend candidate action", limit=6)
         return {
             "status": "ok",
             "timestamp": snapshot.timestamp.isoformat(),
@@ -424,7 +437,7 @@ class CognitiveEngine:
             "candidate_actions": candidate_actions,
             "pareto_front": pareto_front,
             "knowledge": knowledge,
-            "graph_facts": self.snapshot_graph_facts(snapshot, limit=40),
+            "knowledge": knowledge,
             "graph_facts": self.snapshot_graph_facts(snapshot, limit=40),
             "guardrails": {
                 "no_direct_control": True,
@@ -437,35 +450,47 @@ class CognitiveEngine:
     def causal_report(self, snapshot: SituationalSnapshot, forecast: dict[str, Any], payload: dict[str, Any] | None = None) -> dict[str, Any]:
         payload = payload or {}
         gateway = LLMGateway()
+        time_window_s = int(payload.get("time_window_s", 300))
         common_guardrails = {
             "deterministic_sources": ["CognitiveEngine", "RiskEngine", "PropagationEngine", "SpectrumResource"],
             "counterfactual_is_non_mutating": True,
             "statistical_causality_claimed": False,
         }
+
+        def _status_result(status: str, answer: str, confidence: float, **extra: Any) -> dict[str, Any]:
+            return {
+                "status": status,
+                "status_label": ATTRIBUTION_STATUS_LABELS.get(status, status),
+                "answer": answer,
+                "confidence": confidence,
+                "method": "evidence_based_attribution",
+                "maturity": "prototype",
+                "timestamp": snapshot.timestamp.isoformat(),
+                "scenario_id": snapshot.scenario_id,
+                "knowledge": knowledge,
+                **extra,
+            }
+
         link = self._select_link(snapshot, payload)
-        if not link or link.risk_level.value == "normal":
-            return gateway.fallback_response(
-                "当前没有显著高风险链路，未执行证据归因。",
-                confidence=0.62,
-                guardrails=common_guardrails,
-                feature_name="evidence_attribution",
-                status="empty",
-                method="evidence_based_attribution",
-                maturity="prototype",
-                target={},
-                contributions=[],
-                evidence_chain=[],
-                counterfactual={"simulation_mode": "non_mutating_counterfactual", "experiments": []},
-                candidate_actions=[],
-                narrative_generated=False,
-            )
+        if not link:
+            result = _status_result("empty", "当前没有可用于归因分析的链路。", 0.5,
+                                    target={}, contributions=[], evidence_chain=[],
+                                    counterfactual={"simulation_mode": "non_mutating_counterfactual", "experiments": []},
+                                    candidate_actions=[], narrative_generated=False)
+            return gateway.fallback_response(result["answer"], confidence=result["confidence"],
+                                             guardrails=common_guardrails, feature_name="evidence_attribution",
+                                             **{k: v for k, v in result.items() if k not in ("answer", "confidence")})
 
         explain = self.explain(snapshot, {"link_id": link.link_id})
         active_jammers = link.active_jammers or []
         risk_reasons = next((item for item in snapshot.spectrum_resources.get("risk_explanations", []) if item.get("link_id") == link.link_id), {})
         conflicts = risk_reasons.get("conflicts", []) or []
+        # Retrieve relevant knowledge rules for this link
+        rag_query = f"{link.link_id} {link.risk_level.value} sinr spectrum physics attribution counterfactual evidence"
+        knowledge = self.retrieve(rag_query, limit=8)
         experiments: list[dict[str, Any]] = []
 
+        # Always attempt counterfactual experiments, even for normal links with jammers
         for item in active_jammers[:5]:
             jammer_id = item.get("id")
             result = self._counterfactual_links(snapshot, {"link_id": link.link_id, "jammer_id": jammer_id, "jammer_power_delta_db": -6.0})
@@ -550,22 +575,30 @@ class CognitiveEngine:
             contributions[0]["contribution"] = round(contributions[0]["contribution"] + (1.0 - sum(item["contribution"] for item in contributions)), 6)
 
         if not contributions:
-            return gateway.fallback_response(
-                f"链路 {link.link_id} 存在风险，但固定反事实扰动未得到稳定的正向 SINR 差值，当前证据不足。",
-                evidence=explain.get("evidence_chain", []),
-                confidence=0.35,
-                guardrails=common_guardrails,
-                feature_name="evidence_attribution",
-                status="inconclusive",
-                method="evidence_based_attribution",
-                maturity="prototype",
-                target={"link_id": link.link_id, "risk_level": link.risk_level.value, "sinr_db": round(link.sinr_db, 2)},
-                contributions=[],
-                evidence_chain=explain.get("evidence_chain", []),
-                counterfactual={"simulation_mode": "non_mutating_counterfactual", "experiments": []},
-                candidate_actions=[],
-                narrative_generated=False,
-            )
+            # Always include RAG knowledge even in inconclusive state
+            if active_jammers:
+                unavailable_answer = (
+                    f"链路 {link.link_id}（风险等级：{_risk_label(link.risk_level.value)}，SINR={link.sinr_db:.2f} dB）"
+                    f"有 {len(active_jammers)} 个活跃干扰源，但固定反事实扰动未得到稳定的正向 SINR 差值。"
+                    f"可能原因：干扰源功率不足以通过 -6 dB 干预产生显著改善，或链路 SINR 已接近理论下限。"
+                    f"建议通过 /cognitive/what-if 尝试自定义推演假设。"
+                )
+            else:
+                unavailable_answer = (
+                    f"链路 {link.link_id}（风险等级：{_risk_label(link.risk_level.value)}，SINR={link.sinr_db:.2f} dB）"
+                    f"无活跃干扰源且未发现频谱冲突或传播异常，反事实实验未产生有效贡献项。"
+                )
+            result = _status_result("inconclusive", unavailable_answer, 0.35,
+                                    target={"link_id": link.link_id, "risk_level": link.risk_level.value, "risk_level_label": _risk_label(link.risk_level.value), "sinr_db": round(link.sinr_db, 2)},
+                                    contributions=[], evidence_chain=explain.get("evidence_chain", []),
+                                    counterfactual={"simulation_mode": "non_mutating_counterfactual", "experiments": experiments},
+                                    candidate_actions=[], narrative_generated=False, knowledge=knowledge)
+            return gateway.fallback_response(result["answer"],
+                                             evidence=explain.get("evidence_chain", []),
+                                             confidence=result["confidence"],
+                                             guardrails=common_guardrails,
+                                             feature_name="evidence_attribution",
+                                             **{k: v for k, v in result.items() if k not in ("answer", "confidence")})
 
         top = contributions[0]
         answer = (
@@ -584,7 +617,7 @@ class CognitiveEngine:
             llm = gateway.chat(
                 [
                     {"role": "system", "content": "你是电磁态势证据归因报告助手。只能复述给定的确定性证据和反事实差值，必须说明这不是统计因果证明，不得编造实体。"},
-                    {"role": "user", "content": json.dumps({"target": link.link_id, "contributions": contributions[:6], "evidence": explain.get("evidence_chain", [])[:4]}, ensure_ascii=False)},
+                    {"role": "user", "content": json.dumps({"target": link.link_id, "contributions": contributions[:6], "evidence": explain.get("evidence_chain", [])[:4], "time_window_s": time_window_s}, ensure_ascii=False)},
                 ],
                 fallback_answer=answer,
                 **llm_args,
@@ -594,15 +627,17 @@ class CognitiveEngine:
         return {
             **llm,
             "status": "ok",
+            "status_label": ATTRIBUTION_STATUS_LABELS.get("ok", "已完成"),
             "method": "evidence_based_attribution",
             "maturity": "prototype",
             "timestamp": snapshot.timestamp.isoformat(),
             "scenario_id": snapshot.scenario_id,
-            "target": {"link_id": link.link_id, "risk_level": link.risk_level.value, "sinr_db": round(link.sinr_db, 2)},
+            "target": {"link_id": link.link_id, "risk_level": link.risk_level.value, "risk_level_label": _risk_label(link.risk_level.value), "sinr_db": round(link.sinr_db, 2)},
             "answer": llm.get("answer") or answer,
             "contributions": contributions,
             "evidence_chain": explain.get("evidence_chain", []),
-            "counterfactual": {"simulation_mode": "non_mutating_counterfactual", "baseline_sinr_db": round(link.sinr_db, 2), "experiments": experiments},
+            "knowledge": knowledge,
+            "counterfactual": {"simulation_mode": "non_mutating_counterfactual", "baseline_sinr_db": round(link.sinr_db, 2), "experiments": experiments, "time_window_s": time_window_s},
             "candidate_actions": what_if.get("candidate_actions", [])[:8],
             "narrative_generated": include_narrative and not llm.get("fallback_used", True),
         }

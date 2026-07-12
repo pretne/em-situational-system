@@ -19,9 +19,11 @@ from app.models.schemas import (
     ImportScenarioRequest,
     LLMCausalReportRequest,
     LLMReportRequest,
+    LLMScenarioConfirmRequest,
     LLMScenarioDraftRequest,
     LLMScenarioValidateRequest,
     PredictionRequest,
+    ScenarioLibraryLoadRequest,
     ScenarioModeRequest,
 )
 from app.services.agent import agent_status
@@ -187,6 +189,19 @@ def load_scenario(req: ImportScenarioRequest):
         raise HTTPException(404, f"Scenario not found: {req.path}")
     except Exception as exc:
         raise HTTPException(500, str(exc))
+
+
+@router.get("/scenarios/library")
+def scenario_library():
+    return {"items": sim_manager.list_scenario_library()}
+
+
+@router.post("/scenarios/library/load")
+def load_scenario_from_library(req: ScenarioLibraryLoadRequest):
+    try:
+        return sim_manager.load_scenario_from_library(req.library_key)
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc))
 
 
 @router.get("/scenario/current")
@@ -358,6 +373,14 @@ def llm_scenario_draft(req: LLMScenarioDraftRequest):
 def llm_scenario_validate(req: LLMScenarioValidateRequest):
     try:
         return sim_manager.llm_scenario_validate(req.draft)
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.post("/llm/scenario/confirm")
+def llm_scenario_confirm(req: LLMScenarioConfirmRequest):
+    try:
+        return sim_manager.confirm_llm_scenario_draft(req.draft, confirmed=req.confirmed, provenance=req.provenance)
     except RuntimeError as exc:
         raise HTTPException(400, str(exc))
 
@@ -849,8 +872,23 @@ def compat_llm_scenario_draft(payload: dict = Body(default={})):
 
 
 @compat_router.post("/llm/scenario/validate")
-def compat_llm_scenario_validate(payload: dict = Body(default={})):
+def compat_llm_scenario_validate(payload: dict = Body(default={})): 
     return sim_manager.llm_scenario_validate(payload.get("draft") or payload)
+
+
+@compat_router.post("/llm/scenario/confirm")
+def compat_llm_scenario_confirm(payload: dict = Body(default={})):
+    return sim_manager.confirm_llm_scenario_draft(payload.get("draft") or {}, confirmed=bool(payload.get("confirmed")), provenance=payload.get("provenance") or {})
+
+
+@compat_router.get("/scenarios/library")
+def compat_scenario_library():
+    return {"items": sim_manager.list_scenario_library()}
+
+
+@compat_router.post("/scenarios/library/load")
+def compat_load_scenario_from_library(payload: dict = Body(default={})):
+    return sim_manager.load_scenario_from_library(str(payload.get("library_key") or ""))
 
 
 @compat_router.post("/llm/causal/report")

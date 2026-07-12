@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from uuid import uuid4
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -781,11 +782,104 @@ class SimulationManager:
     def llm_scenario_validate(self, draft: dict) -> dict:
         return nl2scene_service.validate(draft)
 
+    def confirm_llm_scenario_draft(self, draft: dict, *, confirmed: bool = False, provenance: dict | None = None) -> dict:
+        """Persist and load a reviewed NL2Scene draft only after explicit user confirmation."""
+        if not confirmed:
+            raise RuntimeError("Explicit user confirmation is required before loading a scenario draft")
+        validation = nl2scene_service.validate(draft)
+        if not validation.get("ready_for_confirmation"):
+            raise RuntimeError("Scenario draft is not valid and cannot be loaded")
+        scenario = ScenarioConfig(**draft)
+        data = scenario.model_dump(mode="json")
+        supplied = provenance or {}
+        origin = {
+            "kind": "nl2scene_confirmed_draft",
+            "label": "自然语言场景草案（人工确认）",
+            "request_text": str(supplied.get("request_text") or "")[:500],
+            "generation_method": "controlled_nl2scene_compiler",
+            "llm_review_mode": "online_llm" if supplied.get("llm_mode") == "online" else "local_rules",
+            "provider": str(supplied.get("provider") or "local-rules")[:100],
+            "model": str(supplied.get("model") or "local-rules")[:160],
+            "fallback_used": bool(supplied.get("fallback_used", True)),
+            "confirmed_at": datetime.now(timezone.utc).isoformat(),
+        }
+        data["external_sources"] = {**(data.get("external_sources") or {}), "creation_provenance": origin}
+        data["scenario_id"] = f"{scenario.scenario_id}_confirmed_{uuid4().hex[:8]}"
+        data["name"] = f"{scenario.name}（已确认草案）"
+        result = self._load_generated_scenario(f"llm_confirmed_{uuid4().hex[:12]}.json", data)
+        return {
+            **result,
+            "confirmation": {
+                "confirmed": True,
+                "validation_status": validation.get("status"),
+                "loaded_from": "nl2scene_draft",
+                "automatic_load": False,
+            },
+        }
+
+    def list_scenario_library(self) -> list[dict]:
+        """Return only server-owned scenario files that may safely be selected by the UI."""
+        current_path = Path(self.current_scenario_path).resolve() if self.current_scenario_path else None
+        current_id = self.scenario.scenario_id if self.scenario else None
+        records: list[dict] = []
+        for source, directory, label in [
+            ("builtin", settings.data_dir / "scenarios", "系统场景"),
+            ("generated", settings.data_dir / "generated", "已确认草案"),
+        ]:
+            if not directory.exists():
+                continue
+            for path in sorted(directory.glob("*.json")):
+                try:
+                    payload = json.loads(path.read_text(encoding="utf-8-sig"))
+                    scenario = ScenarioConfig(**{**payload, "epoch": datetime.fromisoformat(payload["epoch"].replace("Z", "+00:00")) if isinstance(payload.get("epoch"), str) else payload.get("epoch")})
+                    constellation = scenario.constellation or {}
+                    provenance = (payload.get("external_sources") or {}).get("creation_provenance") or {}
+                    is_current = (current_path is not None and path.resolve() == current_path) or scenario.scenario_id == current_id
+                    records.append({
+                        "library_key": f"{source}:{path.name}",
+                        "source": source,
+                        "source_label": label,
+                        "name": scenario.name,
+                        "scenario_id": scenario.scenario_id,
+                        "satellite_count": int(constellation.get("planes", 0)) * int(constellation.get("sats_per_plane", 0)),
+                        "ground_station_count": len(scenario.ground_stations),
+                        "jammer_count": len(scenario.jammers),
+                        "origin_label": provenance.get("label") or label,
+                        "request_text": provenance.get("request_text") or "",
+                        "generation_method": provenance.get("generation_method") or "system_preconfigured",
+                        "llm_review_mode": provenance.get("llm_review_mode") or "not_applicable",
+                        "provider": provenance.get("provider") or "",
+                        "model": provenance.get("model") or "",
+                        "confirmed_at": provenance.get("confirmed_at") or "",
+                        "is_current": is_current,
+                    })
+                except (OSError, ValueError, KeyError, TypeError):
+                    continue
+        return sorted(records, key=lambda item: (not item["is_current"], item["source"] != "builtin", item["name"]))
+
+    def load_scenario_from_library(self, library_key: str) -> dict:
+        record = next((item for item in self.list_scenario_library() if item["library_key"] == library_key), None)
+        if not record:
+            raise RuntimeError("Scenario is not available in the approved scenario library")
+        source, filename = library_key.split(":", 1)
+        directory = settings.data_dir / ("scenarios" if source == "builtin" else "generated")
+        scenario = self.load_scenario(directory / filename)
+        return {
+            "status": "ok",
+            "scenario_id": scenario.scenario_id,
+            "name": scenario.name,
+            "library_key": library_key,
+            "source": record["source"],
+            "data_sources": [item.model_dump(mode="json") for item in self.get_data_sources()],
+        }
+
     def llm_causal_report(self, payload: dict | None = None) -> dict:
         if not self.scenario:
             raise RuntimeError("No scenario loaded")
-        forecast = self.forecast(ForecastRequest(horizons_s=[30, 60, 300, 600]))
-        return self.cognitive.causal_report(self.get_snapshot(), forecast, payload or {})
+        payload = payload or {}
+        time_window_s = int(payload.get("time_window_s", 300))
+        forecast = self.forecast(ForecastRequest(horizons_s=[30, 60, max(60, time_window_s)]))
+        return self.cognitive.causal_report(self.get_snapshot(), forecast, payload)
 
     def llm_report(self, payload: dict | None = None) -> dict:
         if not self.scenario:

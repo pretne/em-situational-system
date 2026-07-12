@@ -268,6 +268,16 @@ class LLMScenarioValidateRequest(BaseModel):
     draft: dict[str, Any]
 
 
+class LLMScenarioConfirmRequest(BaseModel):
+    draft: dict[str, Any]
+    confirmed: bool = False
+    provenance: dict[str, Any] = Field(default_factory=dict)
+
+
+class ScenarioLibraryLoadRequest(BaseModel):
+    library_key: str
+
+
 class LLMCausalReportRequest(BaseModel):
     link_id: str | None = None
     time_window_s: int = Field(300, ge=30, le=3600)

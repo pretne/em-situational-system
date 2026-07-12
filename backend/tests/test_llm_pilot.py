@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.services.llm_gateway import LLMConfig, LLMGateway
 from app.services.nl2scene import compile_rule_based_draft, validate_scenario_draft
+from app.services import scenario_manager as scenario_manager_module
 from app.services.scenario_manager import SimulationManager
 
 
@@ -246,10 +247,64 @@ def test_selected_link_report_requires_and_preserves_known_link():
         manager.llm_report({"focus": "selected_link", "include_llm_narrative": False})
 
 
+def test_valid_nl2scene_draft_requires_explicit_confirmation_before_loading(monkeypatch, tmp_path):
+    manager = _manager()
+    draft = manager.llm_scenario_draft("生成50颗卫星、2个地面站、1个14GHz同频干扰源，功率42dBm", allow_online_llm=False)["draft"]
+    with pytest.raises(RuntimeError, match="Explicit user confirmation"):
+        manager.confirm_llm_scenario_draft(draft, confirmed=False)
+
+    monkeypatch.setattr(scenario_manager_module.settings, "data_dir", tmp_path)
+    result = manager.confirm_llm_scenario_draft(draft, confirmed=True, provenance={
+        "request_text": "生成50颗卫星、2个地面站、1个14GHz同频干扰源，功率42dBm",
+        "llm_mode": "online",
+        "provider": "openai_compatible",
+        "model": "openrouter/free",
+        "fallback_used": False,
+    })
+    assert result["status"] == "ok"
+    assert result["confirmation"]["confirmed"] is True
+    assert result["confirmation"]["automatic_load"] is False
+    assert Path(result["scenario_path"]).exists()
+    library_record = next(item for item in manager.list_scenario_library() if item["scenario_id"] == result["scenario_id"])
+    assert library_record["origin_label"] == "自然语言场景草案（人工确认）"
+    assert library_record["request_text"].startswith("生成50颗卫星")
+    assert library_record["llm_review_mode"] == "online_llm"
+
+
+def test_scenario_library_lists_only_approved_files_and_loads_by_key():
+    manager = _manager()
+    library = manager.list_scenario_library()
+    assert library
+    assert all(item["library_key"].startswith(("builtin:", "generated:")) for item in library)
+    assert any(item["is_current"] for item in library)
+    with pytest.raises(RuntimeError, match="approved scenario library"):
+        manager.load_scenario_from_library("generated:../outside.json")
+
+    selected = next(item for item in library if item["library_key"].startswith("builtin:"))
+    result = manager.load_scenario_from_library(selected["library_key"])
+    assert result["status"] == "ok"
+    assert result["library_key"] == selected["library_key"]
+
+
 def test_frontend_llm_outputs_use_safe_text_nodes():
     dashboard = (Path(__file__).resolve().parents[2] / "frontend" / "static" / "js" / "pages" / "DashboardPage.js").read_text(encoding="utf-8")
     assert "function renderSafePanel" in dashboard
     assert "body.textContent=" in dashboard
     assert "target.replaceChildren()" in dashboard
-    assert "llm-pilot-actions" in dashboard
+    assert "agent-workflow-grid" in dashboard
+    assert "runSelectedLlmWorkflow" in dashboard
+    assert "function responseBasis" in dashboard
+    assert "回答依据" in dashboard
+    assert "在线 LLM" in dashboard
+    assert "离线规则" in dashboard
+    assert "确认并加载场景" in dashboard
+    assert "confirmScenarioDraft" in dashboard
+    assert "openScenarioLibrary" in dashboard
+    assert "加载此场景" in dashboard
+    assert "生成需求：" in dashboard
+    assert "如何理解归因结果（静态示例）" in dashboard
+    assert "72.4%" in dashboard
+    assert "不是现实世界的绝对因果概率" in dashboard
+    assert "function statusLabel" in dashboard
+    assert "自动分析当前最高风险链路" in dashboard
     assert not re.search(r"innerHTML\s*=.*\$\{result\.answer", dashboard)

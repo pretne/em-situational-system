@@ -4,7 +4,19 @@ import { createDashboardCharts } from '../components/chartRegistry.js';
 
 const state = createInitialState();
 const { trendChart, spectrumChart, sinrChart, comparisonChart } = createDashboardCharts();
-const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 5, spectrumView: 'waterfall', timeline: { playing: true, timeS: 0, maxS: 86400 } };
+const AGENT_MEMORY_KEY = 'em-ai-agent-history-v1';
+function loadAgentHistory(){
+  try{
+    const value=JSON.parse(localStorage.getItem(AGENT_MEMORY_KEY)||'[]');
+    return Array.isArray(value)?value.filter(item=>['user','assistant'].includes(item?.role)&&typeof item?.content==='string').slice(-12):[];
+  }catch{return []}
+}
+const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 5, spectrumView: 'waterfall', llmWorkflow: 'scenario', agentCollapsed: true, agentHistory: loadAgentHistory(), pendingScenarioDraft: null, timeline: { playing: true, timeS: 0, maxS: 86400 } };
+const LLM_WORKFLOWS = {
+  scenario: { index: '01', title: '创建场景', description: '一句话生成可校验的仿真草案', label: '描述你想创建的仿真场景', action: '生成并校验场景草案', sample: '生成50颗卫星、2个地面站、1个14GHz同频干扰源，功率42dBm' },
+  attribution: { index: '02', title: '解释风险', description: '用反事实实验定位链路风险来源', action: '分析风险来源' },
+  report: { index: '03', title: '生成简报', description: '汇总重点链路、冲突与预测趋势', action: '生成态势简报' },
+};
     function formatNumber(v,d=2){return Number.isFinite(Number(v))?Number(v).toFixed(d):'-'}
     function formatPercent(v){return `${formatNumber((Number(v)||0)*100,1)}%`}
     function parseCsvStrings(v){return v.split(',').map(s=>s.trim()).filter(Boolean)}
@@ -16,17 +28,55 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
     function formatValue(v,d=2,unit=''){return Number.isFinite(Number(v))?`${Number(v).toFixed(d)}${unit}`:'-'}
     function formatBer(v){const n=Number(v);if(!Number.isFinite(n))return '-';return n<0.001?n.toExponential(2):n.toFixed(6)}
     function formatList(items){return (items||[]).filter(Boolean).join(', ')||'-'}
-    function renderSafePanel(target,meta,sections=[]){
+    function cleanDisplayText(value){return String(value??'-').replace(/\r/g,'').replace(/^\s{0,3}#{1,6}\s+/gm,'').replace(/\*\*(.*?)\*\*/g,'$1').replace(/`([^`]+)`/g,'$1').replace(/^\s*[-*]\s+/gm,'• ').replace(/ {2,}\n/g,'\n').trim()||'-'}
+    function responseBasis(result){
+      const online=result?.mode==='online';
+      const provider=result?.provider|| (online?'在线兼容模型':'local-rules');
+      const model=result?.model||provider;
+      const source=online?`在线 LLM · ${provider} / ${model}`:'离线规则 · 本地确定性计算与仿真证据';
+      const detail=online
+        ? '模型仅负责组织中文说明；数值、链路和风险证据来自仿真与规则引擎。'
+        : (result?.error_type?`在线调用失败（${result.error_type}），已自动降级。`:'当前未调用在线模型，结果由本地规则生成。');
+      return {source,detail,online};
+    }
+    function renderSafePanel(target,meta,sections=[],result=null){
       if(!target)return;
       target.replaceChildren();
-      const status=document.createElement('div');status.className='subtle';status.textContent=meta||'-';target.appendChild(status);
+      const status=document.createElement('div');status.className='agent-result-meta';status.textContent=meta||'-';target.appendChild(status);
+      if(result){
+        const basis=responseBasis(result);const block=document.createElement('section');block.className=`agent-answer-basis ${basis.online?'is-online':'is-offline'}`;
+        const title=document.createElement('strong');title.textContent='回答依据';
+        const source=document.createElement('span');source.textContent=basis.source;
+        const detail=document.createElement('small');detail.textContent=basis.detail;
+        block.append(title,source,detail);target.appendChild(block);
+      }
       sections.forEach(section=>{
-        const heading=document.createElement('div');heading.className='mini-title';heading.textContent=section.title||'';target.appendChild(heading);
-        const body=document.createElement('div');body.className=section.subtle===false?'':'subtle';body.style.whiteSpace='pre-wrap';
-        body.textContent=Array.isArray(section.content)?section.content.filter(Boolean).join('\n'):String(section.content??'-');target.appendChild(body);
+        const block=document.createElement('section');block.className='agent-result-section';
+        const heading=document.createElement('div');heading.className='agent-result-title';heading.textContent=section.title||'';block.appendChild(heading);
+        const body=document.createElement('div');body.className=section.subtle===false?'agent-result-body is-primary':'agent-result-body';
+        body.textContent=Array.isArray(section.content)?section.content.filter(Boolean).map(cleanDisplayText).join('\n'):cleanDisplayText(section.content);block.appendChild(body);target.appendChild(block);
       });
     }
-    function llmMeta(result,label){return `${label} | ${result.status||'-'} | ${result.mode||'-'} | ${result.provider||'-'} | confidence=${formatNumber(result.confidence,2)} | ${formatNumber(result.latency_ms,1)} ms | fallback=${Boolean(result.fallback_used)}`}
+    function persistAgentHistory(){
+      uiState.agentHistory=uiState.agentHistory.slice(-12);
+      try{localStorage.setItem(AGENT_MEMORY_KEY,JSON.stringify(uiState.agentHistory))}catch{}
+    }
+    function renderAgentConversation(){
+      const target=document.getElementById('agentConversation');if(!target)return;
+      target.replaceChildren();
+      if(!uiState.agentHistory.length){
+        const welcome=document.createElement('div');welcome.className='agent-welcome';welcome.textContent='你好，我是电磁态势 AI Agent。可以继续追问风险原因、预测趋势或频谱冲突。';target.appendChild(welcome);return;
+      }
+      uiState.agentHistory.forEach(item=>{
+        const row=document.createElement('div');row.className=`agent-message agent-message--${item.role}`;
+        const avatar=document.createElement('span');avatar.className='agent-message-avatar';avatar.textContent=item.role==='user'?'你':'AI';
+        const bubble=document.createElement('div');bubble.className='agent-message-bubble';bubble.textContent=cleanDisplayText(item.content);
+        row.append(avatar,bubble);target.appendChild(row);
+      });
+      target.scrollTop=target.scrollHeight;
+    }
+    function clearAgentMemory(){uiState.agentHistory=[];persistAgentHistory();renderAgentConversation()}
+    function llmMeta(result,label){const mode=result.mode==='online'?'AI 增强':'本地规则';const seconds=Number(result.latency_ms)>0?`${formatNumber(Number(result.latency_ms)/1000,1)} 秒`:'即时';const labelText=statusLabel(result,label);return `${labelText} · ${mode} · 置信度 ${formatPercent(result.confidence)} · ${seconds}`}
     function firstDefined(...items){return items.find(i=>i!==undefined&&i!==null&&i!=='')}
     function clampPage(page,totalPages){return Math.min(Math.max(Number(page)||1,1),Math.max(totalPages,1))}
     function paginateItems(items,page,pageSize){const totalPages=Math.max(Math.ceil(items.length/pageSize),1);const safePage=clampPage(page,totalPages);const start=(safePage-1)*pageSize;return {items:items.slice(start,start+pageSize),page:safePage,totalPages,total:items.length}}
@@ -123,7 +173,7 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
       target.innerHTML=[['节点',p.entity_id],['纬度',`${formatNumber(p.latitude,3)}°`],['经度',`${formatNumber(p.longitude,3)}°`],['高度',`${formatNumber((p.altitude_m||0)/1000,1)} km`],['速度',`${formatNumber(p.velocity_m_s,1)} m/s`],['可见星间链路',related.length]].map(([a,b])=>`<div class="info-row"><span>${a}</span><span>${b}</span></div>`).join('')+`<div class="mini-title">相关链路（点击可分析）</div>${renderLinkRows(related)}`;
       explanation.textContent=worst?`已选卫星 ${p.entity_id}，当前关联 ${related.length} 条可见星间链路；最需关注 ${displayLinkId(worst.link_id)}，SINR=${formatNumber(worst.sinr_db,1)}dB，风险 ${worst.risk_level}。`:`已选卫星 ${p.entity_id}，当前没有可见星间链路。`;
     }
-    function selectLink(linkId){state.selectedLinkId=linkId;const link=(state.currentSnapshot?.links||[]).find(i=>i.link_id===linkId);state.selectedSatelliteId=link?.source_id||null;renderSelectedInfo();applySelectionStyle()}
+    function selectLink(linkId){state.selectedLinkId=linkId;const link=(state.currentSnapshot?.links||[]).find(i=>i.link_id===linkId);state.selectedSatelliteId=link?.source_id||null;renderSelectedInfo();applySelectionStyle();updateAgentContext()}
     function applySelectionStyle(){
       if(!state.viewer)return;
       const selectedLink=(state.currentSnapshot?.links||[]).find(i=>i.link_id===state.selectedLinkId);
@@ -339,21 +389,27 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
     }
 
     async function refreshAgentStatus(){
-      const target=document.getElementById('agentAnswer');
       const status=await api('/api/v1/agent/status');
-      renderSafePanel(target,`模型状态 | ${status.mode} | ${status.provider} | ${status.model}`,[{title:'安全说明',content:status.security_note||'密钥仅由后端读取。'}]);
+      const badge=document.getElementById('agentModeBadge');
+      if(badge){badge.className=`agent-mode-badge ${status.mode==='online'?'is-online':'is-offline'}`;badge.textContent=status.mode==='online'?`在线 · ${status.model}`:'本地规则模式';badge.title=status.security_note||'密钥仅由后端读取。'}
     }
 
     async function askAgentQuick(question){
-      const input=document.getElementById('agentQuestion');
+      const input=document.getElementById('agentChatQuestion')||document.getElementById('agentQuestion');
       if(input)input.value=question;
       await askAgent();
     }
     async function askAgent(){
-      const question=document.getElementById('agentQuestion')?.value||'';
+      const input=document.getElementById('agentChatQuestion')||document.getElementById('agentQuestion');
+      const question=input?.value?.trim()||'';
+      if(!question)return;
       const target=document.getElementById('agentAnswer');
-      if(target)target.textContent='分析中...';
-      const result=await api('/api/v1/agent/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,include_context:true,history:[]})});
+      const requestHistory=uiState.agentHistory.slice(-8);
+      uiState.agentHistory.push({role:'user',content:question});persistAgentHistory();renderAgentConversation();if(input)input.value='';
+      setAgentBusy(true,'正在结合当前态势与对话上下文分析…');
+      let result;
+      try{result=await api('/api/v1/agent/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,include_context:true,history:requestHistory})})}finally{setAgentBusy(false)}
+      uiState.agentHistory.push({role:'assistant',content:result.answer||'暂时没有生成有效回答。'});persistAgentHistory();renderAgentConversation();
       if(target){
         const evidence=(result.evidence||[]).slice(0,4).map(i=>`${i.type||'证据'} ${i.link_id||i.id||''}: SINR ${formatNumber(i.sinr_db,1)} dB, 风险 ${i.risk_level||'-'}`);
         const rec=(result.recommendations||[]).map(i=>`建议：${typeof i==='string'?i:JSON.stringify(i)}`);
@@ -362,25 +418,52 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
           {title:'答案',content:result.answer||'-',subtle:false},{title:'证据',content:evidence.length?evidence:'暂无证据条目'},
           {title:'建议',content:rec.length?rec:'暂无建议'},{title:'知识规则',content:knowledge.length?knowledge:'暂无知识规则'},
           ...(result.warning?[{title:'降级说明',content:result.warning}]:[]),
-        ]);
+        ],result);
       }
+    }
+    function statusLabel(result,defaultLabel='已完成'){
+      if(!result)return defaultLabel;
+      if(result.status_label)return result.status_label;
+      const map={ok:'已完成',empty:'无高风险目标',inconclusive:'证据不足',valid:'校验通过',invalid:'校验未通过',unsupported:'不支持',compiled:'已编译'};
+      return map[result.status]||result.status||defaultLabel;
     }
     function renderCognitiveResult(title,result){
       const target=document.getElementById('agentAnswer');
       if(!target)return;
-      const evidence=(result.evidence_chain||[]).slice(0,5).map(i=>`${i.type||'证据'} ${i.link_id||i.target?.link_id||''} ${i.risk_level||''}`);
-      const recommendations=(result.recommendations||result.counterfactual?.affected_links||[]).slice(0,5).map(i=>typeof i==='string'?i:`${i.link_id||'-'} | ${i.current_risk_label||i.counterfactual_risk_label||i.current_risk_level||i.counterfactual_risk_level||'-'} | ${formatNumber(i.current_sinr_db??i.counterfactual_sinr_db??i.delta_sinr_db,2)}`);
+      const contributions=(result.contributions||[]).slice(0,5);
+      const topContribution=contributions[0];
+      const targetLink=result.target||{};
+      const isAttribution=result.method==='evidence_based_attribution';
+      const targetInfo=targetLink.link_id
+        ? `分析对象：${displayLinkId(targetLink.link_id)}${targetLink.risk_level_label?` · 风险 ${targetLink.risk_level_label}`:''}${targetLink.sinr_db!=null?` · SINR ${formatNumber(targetLink.sinr_db,2)} dB`:''}`
+        : null;
+      const statusNote=result.status_label?`状态：${result.status_label} ${result.status==='inconclusive'?'（反事实实验未得到稳定正向差值）':''}`:'';
+      const conclusionParts=[statusNote,targetInfo].filter(Boolean);
+      const primaryConclusion=isAttribution&&topContribution
+        ? [...conclusionParts,`主要风险来源：${topContribution.label}`, `反事实 SINR 改善：${formatNumber(topContribution.delta_sinr_db,2)} dB`, `归因贡献度：${formatPercent(topContribution.contribution)}`].join('\n')
+        : [...conclusionParts,result.answer||'-'].join('\n');
+      const contributionLines=contributions.map((item,index)=>`${index+1}. ${item.label} · 贡献 ${formatPercent(item.contribution)} · ΔSINR ${formatNumber(item.delta_sinr_db,2)} dB`);
+      const evidence=(result.evidence_chain||[]).slice(0,5).map(i=>{
+        const parts=[i.type||'证据'];
+        if(i.link_id||i.target?.link_id) parts.push(i.link_id||i.target.link_id);
+        if(i.risk_level) parts.push(i.risk_level);
+        if(i.reasons) parts.push(`原因: ${(Array.isArray(i.reasons)?i.reasons:[i.reasons]).join(', ')}`);
+        return parts.join(' | ');
+      });
+      const recommendations=(result.recommendations||[]).slice(0,5).map(i=>typeof i==='string'?i:`${i.link_id||'-'} | ${i.current_risk_label||i.counterfactual_risk_label||'-'} | SINR ${formatNumber(i.current_sinr_db??i.counterfactual_sinr_db??i.delta_sinr_db,2)} dB`);
       const actions=(result.candidate_actions||[]).slice(0,5).map(i=>`${i.link_id||'-'} | ${i.type||'-'} | ΔSINR ${formatNumber(i.expected_sinr_delta_db,2)} dB | 风险下降 ${i.risk_reduction??'-'} | 置信度 ${formatNumber(i.confidence,2)}`);
       const pareto=(result.pareto_front||[]).slice(0,4).map(i=>`${i.link_id||'-'} / ${i.type||'-'} / ${i.expected_risk_label||i.expected_risk_level||'-'}`);
       const research=[result.method?`方法：${result.method}`:'',result.maturity?`成熟度：${result.maturity}`:'',result.method_used?`方法：${result.method_used}`:'',result.constraint_pass_rate!=null?`物理约束通过率：${formatNumber(result.constraint_pass_rate*100,1)}%`:'',result.physics_penalty!=null?`物理惩罚：${formatNumber(result.physics_penalty,3)}`:''].filter(Boolean);
       const knowledge=(result.knowledge||[]).slice(0,4).map(i=>`${i.title||i.id||i.source||'知识记录'}: ${(i.summary||i.rule||'').slice(0,120)}`);
       const guard=JSON.stringify(result.guardrails||{},null,0);
       renderSafePanel(target,llmMeta(result,title),[
-        {title:'答案',content:result.answer||'-',subtle:false},{title:'证据',content:evidence.length?evidence:'暂无证据链'},
+        {title:'结论',content:primaryConclusion,subtle:false},
+        ...(contributionLines.length?[{title:'贡献拆解',content:contributionLines}]:[]),
+        {title:'证据',content:evidence.length?evidence:'暂无证据链'},
         {title:'建议 / 影响',content:recommendations.length?recommendations:'暂无建议或影响项'},
         {title:'科研验证',content:[...(research.length?research:['已生成候选动作和证据链']),'候选动作：',...(actions.length?actions:['暂无候选动作']),'Pareto 前沿：',...(pareto.length?pareto:['暂无 Pareto 前沿'])]},
         {title:'知识检索 / 护栏',content:[...(knowledge.length?knowledge:['暂无 RAG 记录']),guard]},
-      ]);
+      ],result);
     }
     async function runCognitiveExplain(){
       const payload={link_id:state.selectedLinkId||undefined};
@@ -398,9 +481,9 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
       renderCognitiveResult('决策建议',result);
     }
     async function runCausalReport(){
+      setAgentBusy(true,'正在运行反事实实验并计算贡献度…');
       const payload={link_id:state.selectedLinkId||undefined,time_window_s:300,include_llm_narrative:true};
-      const result=await api('/api/v1/llm/causal/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-      renderCognitiveResult('因果归因',result);
+      try{const result=await api('/api/v1/llm/causal/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});renderCognitiveResult('证据归因',result)}finally{setAgentBusy(false)}
     }
     function renderScenarioDraftResult(result){
       const target=document.getElementById('agentAnswer');
@@ -415,29 +498,147 @@ const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 
         {title:'星座 / 地面站 / 干扰',content:[`${constellation.planes||0} 面 x ${constellation.sats_per_plane||0} 星 | 高度 ${formatValue(constellation.altitude_km,1,' km')} | 倾角 ${formatValue(constellation.inclination_deg,1,'°')}`,`地面站 ${(draft.ground_stations||[]).length} 个 | 干扰源 ${(draft.jammers||[]).length} 个`,...(jammers.length?jammers:['暂无干扰源'])]},
         {title:'默认值 / 待确认',content:[`默认字段：${(validation.defaulted_fields||[]).join(', ')||'无'}`,...(validation.pending_confirmations||[])]},
         {title:'校验与护栏',content:[...(issues.length?issues:['暂无校验问题']),JSON.stringify(result.guardrails||{})]},
-      ]);
+      ],result);
+      uiState.pendingScenarioDraft=validation.ready_for_confirmation?{draft,provenance:{request_text:result.compilation?.request_text||'',llm_mode:result.mode,provider:result.provider,model:result.model,fallback_used:result.fallback_used}}:null;
+      if(validation.ready_for_confirmation){
+        const confirmation=document.createElement('div');confirmation.className='agent-scenario-confirmation';
+        const copy=document.createElement('span');copy.textContent='草案校验通过。确认后将保存为新场景并替换当前仿真场景。';
+        const button=document.createElement('button');button.type='button';button.className='agent-confirm-button';button.textContent='确认并加载场景';button.addEventListener('click',confirmScenarioDraft);
+        confirmation.append(copy,button);target.appendChild(confirmation);
+      }
+    }
+    async function confirmScenarioDraft(){
+      const pending=uiState.pendingScenarioDraft;
+      if(!pending)return;
+      const accepted=window.confirm('确认加载此场景草案？当前仿真场景将被切换为该新场景。');
+      if(!accepted)return;
+      setAgentBusy(true,'正在保存已确认草案并加载仿真场景…');
+      try{
+        const result=await api('/api/v1/llm/scenario/confirm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({draft:pending.draft,confirmed:true,provenance:pending.provenance})});
+        uiState.pendingScenarioDraft=null;
+        const target=document.getElementById('agentAnswer');
+        renderSafePanel(target,'场景已确认并加载',[{title:'加载结果',content:[`场景：${result.name||result.scenario_id||'-'}`,`卫星数量：${result.satellite_count??'-'}`,`状态：${result.status||'ok'}`,`来源：已确认的 NL2Scene 草案`],subtle:false}]);
+        await refreshLiveView({realtime:false});
+      }finally{setAgentBusy(false)}
+    }
+    async function openScenarioLibrary(){
+      setAgentCollapsed(false);
+      const target=document.getElementById('agentAnswer');
+      if(target){target.replaceChildren();const loading=document.createElement('div');loading.className='agent-loading';loading.textContent='正在读取可切换场景…';target.appendChild(loading)}
+      const response=await api('/api/v1/scenarios/library');
+      const items=response.items||[];
+      renderSafePanel(target,`场景库 · 共 ${items.length} 个可选场景`,[{title:'说明',content:'仅展示系统场景和已确认草案；加载前会再次要求确认。'}]);
+      const list=document.createElement('div');list.className='agent-scenario-library';
+      items.forEach(item=>{
+        const entry=document.createElement('section');entry.className=`agent-library-entry${item.is_current?' is-current':''}`;
+        const heading=document.createElement('div');heading.className='agent-library-heading';
+        const name=document.createElement('strong');name.textContent=item.name||item.scenario_id;
+        const tag=document.createElement('span');tag.textContent=item.is_current?'当前场景':item.origin_label||item.source_label||'场景';heading.append(name,tag);
+        const detail=document.createElement('small');detail.textContent=`卫星 ${item.satellite_count??'-'} · 地面站 ${item.ground_station_count??'-'} · 干扰源 ${item.jammer_count??'-'}`;
+        const origin=document.createElement('em');origin.textContent=item.request_text?`生成需求：${item.request_text}`:`来源：${item.generation_method==='system_preconfigured'?'系统预置场景':item.generation_method||'未知'}`;
+        const button=document.createElement('button');button.type='button';button.className='agent-library-load';button.textContent=item.is_current?'正在使用':'加载此场景';button.disabled=Boolean(item.is_current);button.addEventListener('click',()=>loadScenarioLibraryItem(item));
+        entry.append(heading,detail,origin,button);list.appendChild(entry);
+      });
+      if(!items.length){const empty=document.createElement('div');empty.className='agent-empty-state';empty.textContent='暂未发现可切换场景。';list.appendChild(empty)}
+      target.appendChild(list);
+    }
+    async function loadScenarioLibraryItem(item){
+      const accepted=window.confirm(`确认切换到“${item.name||item.scenario_id}”？当前仿真场景将被替换，但不会删除。`);
+      if(!accepted)return;
+      const target=document.getElementById('agentAnswer');
+      if(target){target.replaceChildren();const loading=document.createElement('div');loading.className='agent-loading';loading.textContent='正在加载所选场景并刷新仿真…';target.appendChild(loading)}
+      const result=await api('/api/v1/scenarios/library/load',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({library_key:item.library_key})});
+      renderSafePanel(target,'场景已切换',[{title:'当前场景',content:[`名称：${result.name||result.scenario_id||'-'}`,`来源：${result.source==='generated'?'已确认草案':'系统场景'}`,`状态：${result.status||'ok'}`],subtle:false}]);
+      await refreshLiveView({realtime:false});
     }
     async function draftScenarioFromText(){
       const prompt=document.getElementById('agentQuestion')?.value||'生成 50 颗卫星、1 个地面站、1 个 14GHz 同频干扰源的演示场景';
       const target=document.getElementById('agentAnswer');
-      if(target)target.textContent='生成场景草案中...';
-      const result=await api('/api/v1/llm/scenario/draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,allow_online_llm:true})});
-      renderScenarioDraftResult(result);
+      setAgentBusy(true,'正在解析参数、生成草案并执行物理校验…');
+      try{const result=await api('/api/v1/llm/scenario/draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,allow_online_llm:true})});renderScenarioDraftResult(result)}finally{setAgentBusy(false)}
     }
     async function runSmartReport(){
-      const result=await api('/api/v1/llm/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({focus:'current_situation',include_llm_narrative:true})});
+      setAgentBusy(true,'正在汇总风险、冲突、预测与归因证据…');
+      const payload=state.selectedLinkId?{focus:'selected_link',link_id:state.selectedLinkId,include_llm_narrative:true}:{focus:'current_situation',include_llm_narrative:true};
+      let result;
+      try{result=await api('/api/v1/llm/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})}finally{setAgentBusy(false)}
       const target=document.getElementById('agentAnswer');
       if(!target)return;
       const report=result.report||{};
       const causal=result.causal||{};
-      const affected=(report.affected_links||[]).slice(0,5).map(i=>`${i.link_id} | ${i.risk_level} | SINR ${formatNumber(i.sinr_db,2)} dB`);
-      const attribution=(causal.contributions||[]).slice(0,3).map(i=>`${i.label}: ${formatPercent(i.contribution)} / ΔSINR ${formatNumber(i.delta_sinr_db,2)} dB`);
+      const sceneTime=report.scene_time||{};
+      const riskSummary=report.risk_summary||{};
+      const specConflicts=report.spectrum_conflicts||{};
+      const attr=report.attribution||{};
+      const predictionTrend=report.prediction_trend||[];
+
+      const sceneLines=[sceneTime.scenario_id?`场景：${sceneTime.scenario_id}`:'',sceneTime.timestamp?`时间：${sceneTime.timestamp}`:''].filter(Boolean);
+      const riskLines=[`可见链路：${riskSummary.visible_links??'-'}`, `高风险链路：${riskSummary.severe_risk_links??'-'}`, `频谱冲突数：${riskSummary.spectrum_conflicts??'-'}`, `平均 SINR：${formatNumber(riskSummary.average_sinr_db,2)} dB`];
+      const scopeLines=riskSummary.analysis_scope_applied?[`分析范围：${JSON.stringify(riskSummary.analysis_scope||{})}`]:[];
+      const affected=(report.affected_links||[]).slice(0,8).map(i=>`${i.link_id} | ${i.link_type||'-'} | 风险 ${i.risk_level} | SINR ${formatNumber(i.sinr_db,2)} dB | 容量 ${formatNumber(i.capacity_mbps,1)} Mbps`);
+      const conflictItems=(specConflicts.top_items||[]).slice(0,6).map(i=>`${i.kind||i.conflict_type||i.type||'-'} | 风险 ${formatNumber((i.risk_score||0)*100,1)}% | ${i.left_link_id||''} ⇄ ${i.right_link_id||''}`);
+      const attributionItems=(attr.contributions||[]).slice(0,4).map(i=>`${i.label}: 贡献 ${formatPercent(i.contribution)} / ΔSINR ${formatNumber(i.delta_sinr_db,2)} dB`);
+      const trendLines=predictionTrend.slice(0,5).map(i=>`${i.horizon_sec||'-'} 秒后 → 均 SINR ${formatNumber(i.average_predicted_sinr_db,2)} dB · 高风险 ${i.predicted_high_risk_count??'-'} 条`);
+      const claimLines=(report.claims||[]).slice(0,6).map(i=>`[${i.kind==='model_fact'?'模型事实':i.kind==='rule_inference'?'规则推断':'叙述'}] ${i.text}`);
+      const limitLines=(report.limitations||[]).map(i=>`· ${i}`);
+
       renderSafePanel(target,llmMeta(result,'智能报告'),[
-        {title:'摘要',content:result.answer||'-',subtle:false},{title:'重点链路',content:affected.length?affected:'暂无重点链路'},
-        {title:'证据归因',content:[`目标 ${causal.target?.link_id||'-'} | ${causal.method||'-'} | ${causal.maturity||'-'}`,...(attribution.length?attribution:['暂无可用归因'])]},
-        {title:'限制 / 护栏',content:[...(report.limitations||[]),JSON.stringify(result.guardrails||{})]},
-      ]);
-    }    function optionalNumber(id, scale=1){const raw=document.getElementById(id)?.value?.trim();if(!raw)return null;const n=Number(raw);return Number.isFinite(n)?n*scale:null}
+        {title:'摘要',content:result.answer||'-',subtle:false},
+        {title:'场景 / 时间',content:sceneLines.length?sceneLines:'-'},
+        {title:'风险概览',content:riskLines},
+        ...(scopeLines.length?[{title:'分析范围',content:scopeLines}]:[]),
+        {title:'重点链路',content:affected.length?affected:'暂无重点链路'},
+        {title:'频谱冲突',content:conflictItems.length?conflictItems:'暂无频谱冲突条目'},
+        {title:'证据归因',content:[`目标：${attr.target?.link_id||causal.target?.link_id||'自动选择'} | 状态：${attr.status||causal.status||'-'} | 方法：${attr.method||causal.method||'-'}`,...(attributionItems.length?attributionItems:['暂无可用归因'])]},
+        {title:'预测趋势',content:trendLines.length?trendLines:'暂无预测趋势数据'},
+        {title:'声明与溯源',content:claimLines.length?claimLines:'暂无声明条目'},
+        {title:'限制 / 护栏',content:[...(limitLines.length?limitLines:['报告由确定性引擎生成，LLM 仅负责文字叙述。']),JSON.stringify(result.guardrails||{})]},
+      ],result);
+    }
+    function setAgentBusy(busy,message='AI 正在处理…'){
+      const button=document.getElementById('agentRunButton');const output=document.getElementById('agentAnswer');
+      if(button){button.disabled=busy;button.classList.toggle('is-loading',busy);button.textContent=busy?'处理中…':(LLM_WORKFLOWS[uiState.llmWorkflow]?.action||'开始')}
+      if(busy&&output){output.replaceChildren();const loading=document.createElement('div');loading.className='agent-loading';loading.textContent=message;output.appendChild(loading)}
+    }
+    function updateAgentContext(){
+      const hint=document.getElementById('agentContextHint');if(!hint)return;
+      const workflow=uiState.llmWorkflow;
+      if(workflow==='scenario'){hint.textContent='不会直接加载场景；校验通过后仍需人工确认。';return}
+      if(workflow==='attribution'){
+        if(state.selectedLinkId){
+          hint.textContent=`分析对象：${displayLinkId(state.selectedLinkId)}。`;
+        }else{
+          hint.textContent='尚未选择链路（点击 3D 地球上的连线或右侧链路行），将自动分析当前最高风险链路。';
+        }
+        return
+      }
+      hint.textContent=state.selectedLinkId?`将生成 ${displayLinkId(state.selectedLinkId)} 的链路简报。`:'将生成当前场景的全局态势简报。';
+    }
+    function updateRiskExplanationExample(){
+      const example=document.getElementById('agentRiskExplanationExample');
+      if(example)example.hidden=uiState.llmWorkflow!=='attribution';
+    }
+    function setLlmWorkflow(workflow){
+      if(!LLM_WORKFLOWS[workflow])return;uiState.llmWorkflow=workflow;const config=LLM_WORKFLOWS[workflow];
+      document.querySelectorAll('.agent-workflow-card').forEach(item=>{const active=item.dataset.workflow===workflow;item.classList.toggle('active',active);item.setAttribute('aria-pressed',String(active))});
+      const inputShell=document.getElementById('agentInputShell');const label=document.getElementById('agentPromptLabel');const input=document.getElementById('agentQuestion');const action=document.getElementById('agentRunButton');
+      if(inputShell)inputShell.hidden=workflow!=='scenario';if(label)label.textContent=config.label||'';if(input&&workflow==='scenario'&&!input.value.trim())input.value=config.sample;if(action)action.textContent=config.action;
+      updateAgentContext();
+      updateRiskExplanationExample();
+    }
+    function runSelectedLlmWorkflow(){if(uiState.llmWorkflow==='scenario')return draftScenarioFromText();if(uiState.llmWorkflow==='attribution')return runCausalReport();return runSmartReport()}
+    function fillAgentExample(){const input=document.getElementById('agentQuestion');if(input){input.value=LLM_WORKFLOWS.scenario.sample;input.focus()}}
+    function setAgentCollapsed(collapsed){
+      const root=document.querySelector('.agent-floating-root');const card=document.querySelector('.agent-card.llm-assistant');
+      const launcher=document.getElementById('agentLauncher');const button=document.getElementById('agentCollapseButton');
+      uiState.agentCollapsed=Boolean(collapsed);
+      if(root)root.classList.toggle('is-open',!uiState.agentCollapsed);
+      if(card)card.setAttribute('aria-hidden',String(uiState.agentCollapsed));
+      if(launcher){launcher.setAttribute('aria-expanded',String(!uiState.agentCollapsed));launcher.setAttribute('aria-label',uiState.agentCollapsed?'展开 AI 助手':'收起 AI 助手');}
+      if(button){button.textContent='收起';button.setAttribute('aria-label','收起 AI 助手');}
+    }
+    function toggleAgentCollapsed(){setAgentCollapsed(!uiState.agentCollapsed)}
+    function optionalNumber(id, scale=1){const raw=document.getElementById(id)?.value?.trim();if(!raw)return null;const n=Number(raw);return Number.isFinite(n)?n*scale:null}
     function setPanelHtml(id, html){const target=document.getElementById(id);if(target)target.innerHTML=html}
     async function refreshInterOpsPanels(){
       const [orbit, feedback]=await Promise.all([api('/api/v1/orbit/catalog').catch(()=>null),api('/api/v1/feedback/list?limit=3').catch(()=>null)]);
@@ -531,14 +732,83 @@ function initResizableLayout(){
 }
 function organizeLlmPilotActions(){
   const card=document.querySelector('.agent-card');
-  const textarea=card?.querySelector('#agentQuestion');
-  if(!card||!textarea||card.querySelector('.llm-pilot-actions'))return;
-  const caption=document.createElement('div');caption.className='field-caption';caption.textContent='首期可演示闭环';
-  const actions=document.createElement('div');actions.className='button-row llm-pilot-actions';
-  ['draftScenarioFromText()','runCausalReport()','runSmartReport()'].forEach(handler=>{
-    const button=card.querySelector(`button[onclick="${handler}"]`);if(button)actions.appendChild(button);
+  if(!card||card.classList.contains('llm-assistant'))return;
+  card.classList.add('llm-assistant');
+  const floatingRoot=document.createElement('div');floatingRoot.className='agent-floating-root';
+  const launcher=document.createElement('button');launcher.id='agentLauncher';launcher.className='agent-launcher';launcher.type='button';launcher.setAttribute('aria-controls','aiAgentPanel');launcher.title='打开 AI 助手';launcher.addEventListener('click',toggleAgentCollapsed);
+  const robot=document.createElement('span');robot.className='agent-launcher-icon';robot.setAttribute('aria-hidden','true');robot.textContent='🤖';
+  const launcherText=document.createElement('span');launcherText.className='agent-launcher-text';launcherText.textContent='AI 助手';launcher.append(robot,launcherText);
+  card.id='aiAgentPanel';floatingRoot.append(launcher,card);document.body.appendChild(floatingRoot);
+  card.replaceChildren();
+
+  const hero=document.createElement('div');hero.className='agent-hero';
+  const heading=document.createElement('div');heading.className='agent-heading';
+  const kicker=document.createElement('div');kicker.className='agent-kicker';kicker.textContent='EM INTELLIGENCE';
+  const title=document.createElement('h2');title.textContent='电磁态势 AI Agent';
+  const summary=document.createElement('p');summary.textContent='对话解释与专业工作流共享当前仿真证据。';
+  heading.append(kicker,title,summary);
+  const badge=document.createElement('button');badge.id='agentModeBadge';badge.className='agent-mode-badge';badge.type='button';badge.textContent='正在连接';badge.addEventListener('click',refreshAgentStatus);
+  const heroActions=document.createElement('div');heroActions.className='agent-hero-actions';
+  const collapseButton=document.createElement('button');collapseButton.id='agentCollapseButton';collapseButton.className='agent-collapse-button';collapseButton.type='button';collapseButton.addEventListener('click',toggleAgentCollapsed);
+  const libraryButton=document.createElement('button');libraryButton.type='button';libraryButton.className='agent-library-button';libraryButton.textContent='场景库';libraryButton.addEventListener('click',openScenarioLibrary);
+  heroActions.append(libraryButton,badge,collapseButton);hero.append(heading,heroActions);card.appendChild(hero);
+
+  const conversationHeader=document.createElement('div');conversationHeader.className='agent-conversation-header';
+  const conversationTitle=document.createElement('strong');conversationTitle.textContent='连续对话';
+  const memoryActions=document.createElement('div');memoryActions.className='agent-memory-actions';
+  const memoryHint=document.createElement('span');memoryHint.textContent='记忆最近 12 条';
+  const clearMemory=document.createElement('button');clearMemory.type='button';clearMemory.textContent='清空';clearMemory.addEventListener('click',clearAgentMemory);
+  memoryActions.append(memoryHint,clearMemory);conversationHeader.append(conversationTitle,memoryActions);card.appendChild(conversationHeader);
+  const conversation=document.createElement('div');conversation.id='agentConversation';conversation.className='agent-conversation';card.appendChild(conversation);
+  const quick=document.createElement('div');quick.className='agent-quick-prompts';
+  [['风险原因','为什么当前链路风险升高？'],['预测趋势','请解释未来30/60/300秒预测趋势'],['冲突建议','请给出频谱冲突处置建议']].forEach(([text,prompt])=>{const button=document.createElement('button');button.type='button';button.textContent=text;button.addEventListener('click',()=>askAgentQuick(prompt));quick.appendChild(button)});card.appendChild(quick);
+  const chatComposer=document.createElement('form');chatComposer.className='agent-chat-composer';chatComposer.addEventListener('submit',event=>{event.preventDefault();askAgent()});
+  const chatInput=document.createElement('textarea');chatInput.id='agentChatQuestion';chatInput.rows=2;chatInput.placeholder='结合当前态势提问，支持连续追问…';chatInput.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();askAgent()}});
+  const chatSend=document.createElement('button');chatSend.id='agentChatSend';chatSend.type='submit';chatSend.className='agent-chat-send';chatSend.textContent='发送';chatComposer.append(chatInput,chatSend);card.appendChild(chatComposer);
+
+  const divider=document.createElement('div');divider.className='agent-section-divider';const dividerText=document.createElement('span');dividerText.textContent='专业工作流';divider.appendChild(dividerText);card.appendChild(divider);
+
+  const workflowGrid=document.createElement('div');workflowGrid.className='agent-workflow-grid';
+  Object.entries(LLM_WORKFLOWS).forEach(([key,item])=>{
+    const button=document.createElement('button');button.type='button';button.className='agent-workflow-card';button.dataset.workflow=key;button.setAttribute('aria-pressed','false');button.addEventListener('click',()=>setLlmWorkflow(key));
+    const index=document.createElement('span');index.className='agent-workflow-index';index.textContent=item.index;
+    const copy=document.createElement('span');copy.className='agent-workflow-copy';
+    const name=document.createElement('strong');name.textContent=item.title;const description=document.createElement('small');description.textContent=item.description;
+    copy.append(name,description);button.append(index,copy);workflowGrid.appendChild(button);
   });
-  textarea.before(caption,actions);
+  card.appendChild(workflowGrid);
+
+  const context=document.createElement('div');context.id='agentContextHint';context.className='agent-context-hint';card.appendChild(context);
+  const riskExample=document.createElement('section');riskExample.id='agentRiskExplanationExample';riskExample.className='agent-risk-example';riskExample.hidden=true;
+  const exampleTitle=document.createElement('strong');exampleTitle.textContent='如何理解归因结果（静态示例）';
+  const exampleNote=document.createElement('small');exampleNote.textContent='⚠ 以下为固定示例数值，仅说明归因结果的阅读方式，不代表当前仿真场景。';
+  const exampleGrid=document.createElement('div');exampleGrid.className='agent-risk-example-grid';
+  [['基线 SINR','-4.2 dB'],['移除频谱冲突后','3.8 dB'],['改善幅度','+8.0 dB'],['归因贡献度','72.4%']].forEach(([label,value])=>{const item=document.createElement('div');const key=document.createElement('span');key.textContent=label;const number=document.createElement('b');number.textContent=value;item.append(key,number);exampleGrid.appendChild(item)});
+  const explanation=document.createElement('p');explanation.textContent='含义（示意）：在当前仿真副本中，若消除频谱重叠，链路 SINR 从 -4.2 dB 改善至 3.8 dB；因此频谱冲突是优先排查因素。72.4% 表示该因素在所有候选归因中的相对占比，不是现实世界的绝对因果概率。实际归因结果取决于当前选中的链路和仿真状态。';
+  riskExample.append(exampleTitle,exampleNote,exampleGrid,explanation);card.appendChild(riskExample);
+  const inputShell=document.createElement('div');inputShell.id='agentInputShell';inputShell.className='agent-input-shell';
+  const labelRow=document.createElement('div');labelRow.className='agent-input-label';
+  const label=document.createElement('label');label.id='agentPromptLabel';label.setAttribute('for','agentQuestion');
+  const example=document.createElement('button');example.type='button';example.className='agent-example-button';example.textContent='填入示例';example.addEventListener('click',fillAgentExample);labelRow.append(label,example);
+  const textarea=document.createElement('textarea');textarea.id='agentQuestion';textarea.rows=3;textarea.value=LLM_WORKFLOWS.scenario.sample;
+  inputShell.append(labelRow,textarea);card.appendChild(inputShell);
+
+  const runButton=document.createElement('button');runButton.id='agentRunButton';runButton.type='button';runButton.className='agent-primary-action';runButton.addEventListener('click',runSelectedLlmWorkflow);card.appendChild(runButton);
+
+  const details=document.createElement('details');details.className='agent-more-tools';
+  const detailsTitle=document.createElement('summary');detailsTitle.textContent='确定性分析工具（认知解释、反事实推演、决策建议）';
+  detailsTitle.className='agent-more-title';
+  const toolRow=document.createElement('div');toolRow.className='agent-tool-row';
+  [['认知解释',runCognitiveExplain],['What-if 推演',runCognitiveWhatIf],['决策建议',runCognitiveRecommend]].forEach(([text,handler])=>{const button=document.createElement('button');button.type='button';button.textContent=text;button.addEventListener('click',handler);toolRow.appendChild(button)});
+  details.append(detailsTitle,toolRow);card.appendChild(details);
+
+  const resultHeader=document.createElement('div');resultHeader.className='agent-output-heading';
+  const resultTitle=document.createElement('strong');resultTitle.textContent='分析结果';const resultHint=document.createElement('span');resultHint.textContent='结果会区分事实、推断与建议';resultHeader.append(resultTitle,resultHint);
+  const answer=document.createElement('div');answer.id='agentAnswer';answer.className='agent-result-panel';
+  const empty=document.createElement('div');empty.className='agent-empty-state';empty.textContent='选择上方任务开始分析。';answer.appendChild(empty);card.append(resultHeader,answer);
+  setLlmWorkflow('scenario');
+  renderAgentConversation();
+  setAgentCollapsed(uiState.agentCollapsed);
 }
 function exposeDashboardActions(){
   Object.assign(window,{
@@ -568,6 +838,10 @@ function exposeDashboardActions(){
     runCausalReport,
     draftScenarioFromText,
     runSmartReport,
+    setLlmWorkflow,
+    runSelectedLlmWorkflow,
+    fillAgentExample,
+    toggleAgentCollapsed,
     refreshInterOpsPanels,
     generateConstellationFromUi,
     loadDemoOrbitElements,

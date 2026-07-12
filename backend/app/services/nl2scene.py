@@ -226,6 +226,7 @@ def compile_rule_based_draft(prompt: str, base: ScenarioConfig) -> tuple[dict[st
         "issues": issues,
         "pending_confirmations": confirmations,
         "base_scenario": {"scenario_id": base.scenario_id, "name": base.name},
+        "request_text": text[:500],
     }
     return draft, metadata
 

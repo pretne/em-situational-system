@@ -1,0 +1,64 @@
+{
+  "scenario_id": "nl2scene_draft_confirmed_e771cb91",
+  "name": "NL2Scene Draft（已确认草案）",
+  "epoch": "2026-06-16T12:00:00Z",
+  "time_step_sec": 10,
+  "simulation_duration_sec": 3600,
+  "constellation": {
+    "type": "walker",
+    "planes": 5,
+    "sats_per_plane": 10,
+    "altitude_km": 550,
+    "inclination_deg": 53
+  },
+  "ground_stations": [
+    {
+      "id": "GS_BEIJING",
+      "name": "Beijing Gateway",
+      "latitude": 39.9042,
+      "longitude": 116.4074,
+      "altitude_m": 50.0,
+      "antenna_gain_dbi": 35.0,
+      "visible_elevation_deg": 5.0
+    },
+    {
+      "id": "GS_URUMQI",
+      "name": "Urumqi Gateway",
+      "latitude": 43.8256,
+      "longitude": 87.6168,
+      "altitude_m": 50.0,
+      "antenna_gain_dbi": 35.0,
+      "visible_elevation_deg": 5.0
+    }
+  ],
+  "default_links": {
+    "isl_center_freq_hz": 26000000000.0,
+    "isl_bandwidth_hz": 500000000.0,
+    "isl_tx_power_dbm": 20.0,
+    "sgl_center_freq_hz": 14000000000.0,
+    "sgl_bandwidth_hz": 200000000.0,
+    "sgl_tx_power_dbm": 30.0
+  },
+  "jammers": [
+    {
+      "id": "nl_jam_1",
+      "name": "NL generated jammer 1",
+      "source_type": "ground_fixed",
+      "jamming_style": "co_channel",
+      "latitude": 35.0,
+      "longitude": 108.0,
+      "altitude_m": 0.0,
+      "tx_power_dbm": 42.0,
+      "center_freq_hz": 14000000000.0,
+      "bandwidth_hz": 80000000.0,
+      "antenna_gain_dbi": 12.0,
+      "polarization": "unknown",
+      "active_time_window": {},
+      "action_radius_km": null,
+      "antenna_pattern": {},
+      "trajectory": []
+    }
+  ],
+  "sparse_observation_rate": 0.25,
+  "external_sources": {}
+}
