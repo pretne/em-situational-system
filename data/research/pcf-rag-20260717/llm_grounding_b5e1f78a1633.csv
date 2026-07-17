@@ -1,0 +1,7 @@
+variant,runs,online_runs,fallback_rate,quality_mean,unsupported_mean,claim_precision,physics_violation,decision_regret,latency_ms,tokens
+rules_baseline,1,0,0.0,1.0,0.0,,,,0.0,0.0
+llm_ungrounded,5,5,0.0,0.65,0.0,,,,30233.378,5294.8
+llm_evidence,5,5,0.0,0.9784,0.0103,,,,94232.03,9221.2
+llm_evidence_rag,5,5,0.0,0.875,0.3125,,,,67947.67,9100.8
+llm_pcf_rag,5,5,0.0,0.7404,0.4304,0.8733,0.0,0.0,60391.776,9855.6
+llm_pcf_rag_verified,5,5,0.0,0.7404,0.4304,0.855,0.0,0.0,68066.46,9860.6

@@ -246,6 +246,14 @@ em-situational-system/
 
 NL2Scene 首期支持卫星数量、轨道面、高度、倾角、地面站数量、干扰源数量/类型/样式、GHz 频率和 dBm 功率。战术脚本、长期时间线和自由地点会返回明确的不支持结果，需要用户修订；任何有效草案在加载前仍必须人工确认。
 
+### PCF-RAG 科研基准
+
+`POST /api/v1/research/llm-grounding-benchmark` 提供六组可重复消融，包括反事实敏感度驱动的最小物理证据 `llm_pcf_rag` 和生成后确定性校验 `llm_pcf_rag_verified`。`POST /api/v1/research/pcf-evidence/preview` 可查看完整证据图、固定权重评分、token 选择轨迹和证据哈希。实验记录原子陈述依据、数值/反事实一致性、物理违反率、有效动作、决策后悔值、拒答和证据效率，并支持配对 bootstrap 置信区间。
+
+正式实验默认要求固定模型 ID；`openrouter/free` 或自动路由只有显式设置 `allow_dynamic_router=true` 时才允许运行，并标记为探索性。
+
+运行方法、指标定义与论文级扩展见 [`docs/LLM_RESEARCH.md`](docs/LLM_RESEARCH.md)。
+
 ## 场景配置
 
 场景使用 JSON 文件定义，位于 `data/scenarios/`：
