@@ -334,7 +334,7 @@ class ExperimentConfig(BaseModel):
         default_factory=lambda: ["kriging", "idw", "knn", "mae"],
         min_length=1,
     )
-    prediction_method: str = "orbit_extrapolation+lstm_trend"
+    prediction_method: str = "orbit_extrapolation+historical_trend"
     simulation_steps: int = Field(12, ge=1, le=240)
     step_delta_sec: int | None = Field(None, ge=1, le=600)
     export_formats: list[str] = Field(default_factory=lambda: ["json", "csv"])

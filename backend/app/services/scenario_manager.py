@@ -636,9 +636,9 @@ class SimulationManager:
                 "max": round(max(confidences), 3) if confidences else 0.0,
             },
             "feedback_samples": feedback_count(),
-            "method": "orbit_extrapolation+lstm_trend",
+            "method": "orbit_extrapolation+historical_trend",
             "method_requested": req.method,
-            "method_used": "+".join(sorted({item.get("method_used", item.get("method", "orbit_extrapolation+lstm_trend")) for item in multi_scale})),
+            "method_used": "+".join(sorted({item.get("method_used", item.get("method", "orbit_extrapolation+historical_trend")) for item in multi_scale})),
             "graph_features": [item.get("graph_features", {}) for item in multi_scale],
             "risk_transition": [item.get("risk_transition", {}) for item in multi_scale],
         }

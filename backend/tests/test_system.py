@@ -76,9 +76,11 @@ def test_prediction(manager):
     pred = manager.predict(PredictionRequest(horizon_sec=60, method="dynamic_graph_trend"))
     assert pred["horizon_sec"] == 60
     assert "link_predictions" in pred
-    assert pred["method_used"] in {"dynamic_graph_trend", "orbit_extrapolation+lstm_trend"}
+    assert pred["method_used"] in {"dynamic_graph_trend", "orbit_extrapolation+historical_trend"}
     assert "graph_features" in pred
     assert "risk_transition" in pred
+    trend = manager.predict(PredictionRequest(horizon_sec=60, method="orbit_trend"))
+    assert trend["method_used"] == "orbit_extrapolation+historical_trend"
 
 
 def test_switch_data_mode(manager, monkeypatch, tmp_path):

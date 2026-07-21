@@ -1,4 +1,4 @@
-"""Short-horizon situational prediction using LSTM + orbit extrapolation."""
+"""Short-horizon situational prediction using orbit extrapolation and historical trends."""
 
 from __future__ import annotations
 
@@ -39,10 +39,10 @@ class PredictionEngine:
 
         requested_method = method or "auto"
         use_graph = requested_method == "dynamic_graph_trend" or (requested_method == "auto" and len(history) >= 4)
-        method_used = "dynamic_graph_trend" if use_graph and len(history) >= 3 else "orbit_extrapolation+lstm_trend"
+        method_used = "dynamic_graph_trend" if use_graph and len(history) >= 3 else "orbit_extrapolation+historical_trend"
         fallback_reason = "" if method_used == "dynamic_graph_trend" else "历史快照不足或未请求动态图预测，使用轨道外推与趋势模型。"
 
-        # LSTM-style trend from history (simplified temporal extrapolation)
+        # Deterministic trend from recent snapshots (not a trained neural model).
         trend = self._temporal_trend(history, link_ids)
         graph_adjustment = self._dynamic_graph_adjustment(history, horizon_sec, link_ids) if method_used == "dynamic_graph_trend" else {}
         graph_features = self._graph_features(history, future_snap, horizon_sec)
@@ -81,7 +81,7 @@ class PredictionEngine:
             "high_risk_links": high_risk,
             "high_risk_frequencies_hz": freq_risk,
             "overall_confidence": self._confidence(history, horizon_sec),
-            "method": "orbit_extrapolation+lstm_trend",
+            "method": "orbit_extrapolation+historical_trend",
             "method_requested": requested_method,
             "method_used": method_used,
             "fallback_reason": fallback_reason,
