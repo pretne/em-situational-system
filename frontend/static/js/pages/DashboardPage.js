@@ -195,7 +195,7 @@ const LLM_WORKFLOWS = {
     }
     function initViewer(){
       if(!window.Cesium){document.getElementById('selectedInfo').textContent='Cesium 未加载，三维视图不可用。';return}
-      state.viewer=new Cesium.Viewer('cesiumContainer',{animation:false,timeline:false,baseLayerPicker:false,geocoder:false,homeButton:false,sceneModePicker:false,navigationHelpButton:false,infoBox:false,selectionIndicator:false,scene3DOnly:true});
+      state.viewer=new Cesium.Viewer('cesiumContainer',{animation:false,timeline:false,baseLayerPicker:false,baseLayer:false,geocoder:false,homeButton:false,sceneModePicker:false,navigationHelpButton:false,infoBox:false,selectionIndicator:false,scene3DOnly:true});
       state.viewer.scene.globe.enableLighting=true;state.viewer.scene.fog.enabled=false;state.viewer.scene.backgroundColor=Cesium.Color.fromCssColorString('#050b15'); try{state.viewer.imageryLayers.removeAll();state.viewer.imageryLayers.addImageryProvider(new Cesium.UrlTemplateImageryProvider({url:'https://tile.openstreetmap.org/{z}/{x}/{y}.png',credit:'OpenStreetMap contributors',maximumLevel:19}))}catch(error){console.warn('Imagery provider unavailable, falling back to default globe.',error)}
       state.viewer.camera.setView({destination:Cesium.Cartesian3.fromDegrees(110,20,32000000),orientation:{heading:0,pitch:Cesium.Math.toRadians(-90),roll:0}});
       const handler=new Cesium.ScreenSpaceEventHandler(state.viewer.scene.canvas);
@@ -299,15 +299,18 @@ const LLM_WORKFLOWS = {
       const mode=state.scenarioMode;
       if(!target)return;
       if(!mode){target.textContent='\u6570\u636e\u672a\u77e5';target.title='\u6570\u636e\u6a21\u5f0f: \u672a\u77e5';return}
-      const label=mode.mode==='online'?'\u5728\u7ebf\u6570\u636e':'\u4eff\u771f\u6570\u636e';
+      const online=mode.mode==='online';
+      const label=online?'在线轨道仿真':'仿真数据';
+      const source=online?' | 轨道来自在线 TLE，链路、频谱与干扰由仿真模型计算':'';
       const scenario=mode.scenario_name||mode.scenario_id||mode.scenario_path||'-';
       target.textContent=label;
-      target.title=`\u6570\u636e\u6a21\u5f0f: ${label} | \u573a\u666f: ${scenario}`
-    }    async function loadScenarioMode(){
+      target.title=`数据模式: ${label}${source} | 场景: ${scenario}`;
+    }
+    async function loadScenarioMode(){
       try{state.scenarioMode=await api('/api/v1/scenario/mode');renderModeStatus()}catch(error){document.getElementById('modeStatus').textContent='数据模式: 获取失败'}
     }
     async function setScenarioMode(mode){
-      const labels={simulation:'仿真数据',online:'在线真实数据'};
+      const labels={simulation:'仿真数据',online:'在线轨道仿真'};
       document.getElementById('liveExplanation').textContent=`正在切换到${labels[mode]||mode}...`;
       state.scenarioMode=await api('/api/v1/scenario/mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode})});
       renderModeStatus();
