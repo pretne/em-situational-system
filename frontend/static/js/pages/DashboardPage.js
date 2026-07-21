@@ -11,7 +11,7 @@ function loadAgentHistory(){
     return Array.isArray(value)?value.filter(item=>['user','assistant'].includes(item?.role)&&typeof item?.content==='string').slice(-12):[];
   }catch{return []}
 }
-const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 5, spectrumView: 'waterfall', llmWorkflow: 'scenario', agentCollapsed: true, agentHistory: loadAgentHistory(), pendingScenarioDraft: null, timeline: { playing: true, timeS: 0, maxS: 86400, baseTime: null, baseScenarioId: null } };
+const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 5, spectrumView: 'waterfall', llmWorkflow: 'scenario', agentCollapsed: true, agentHistory: loadAgentHistory(), pendingScenarioDraft: null, timeline: { playing: true, timeS: 0, maxS: 3600, baseTime: null, baseScenarioId: null } };
 const LLM_WORKFLOWS = {
   scenario: { index: '01', title: '创建场景', description: '一句话生成可校验的仿真草案', label: '描述你想创建的仿真场景', action: '生成并校验场景草案', sample: '生成50颗卫星、2个地面站、1个14GHz同频干扰源，功率42dBm' },
   attribution: { index: '02', title: '解释风险', description: '用反事实实验定位链路风险来源', action: '分析风险来源' },
@@ -272,10 +272,20 @@ const LLM_WORKFLOWS = {
     }
     function timelineStep(){return Math.max(1,Math.min(3600,Number(document.getElementById('timelineStep')?.value||60)))}
     function formatDurationSec(seconds){const v=Math.max(0,Math.round(Number(seconds)||0));const h=Math.floor(v/3600);const m=Math.floor((v%3600)/60);const s=v%60;return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`}
+    function updateTimelineBounds(durationSec){
+      const maxS=Number.isFinite(durationSec)?Math.max(0,Math.round(durationSec)):3600;
+      uiState.timeline.maxS=maxS;
+      const range=document.getElementById('timelineRange');
+      range.max=String(maxS);
+      document.querySelectorAll('.timeline__ticks span').forEach((item,index)=>{
+        item.textContent=formatDurationSec(maxS*index/4);
+      });
+      if(uiState.timeline.timeS>maxS)setTimelineUi(maxS,'已限制为场景配置时长');
+    }
     function setTimelineUi(timeS,status){uiState.timeline.timeS=Math.max(0,Math.min(uiState.timeline.maxS,Number(timeS)||0));const range=document.getElementById('timelineRange');const clock=document.getElementById('timelineClock');const label=document.getElementById('timelineStatus');const play=document.getElementById('timelinePlayButton');if(range)range.value=String(Math.round(uiState.timeline.timeS));if(clock)clock.textContent=formatDurationSec(uiState.timeline.timeS);if(label)label.textContent=status||(uiState.timeline.playing?'实时态势':'前向推演已暂停');if(play)play.textContent=uiState.timeline.playing?'暂停':'实时'}
     function normalizeCompatSnapshot(payload){return {...payload,timestamp:payload.time_axis?.timestamp||payload.current_time||new Date().toISOString(),spectrum_grid:payload.spectrum||payload.spectrum_grid,jammers:payload.interference||payload.jammers||[],explanation:payload.explanation||'兼容快照已加载。'}}
     function renderLiveSnapshot(snapshot,positions=[],meta={}){state.currentSnapshot=snapshot;state.globalExplanation=snapshot.explanation||state.globalExplanation||'-';appendLiveTrend(snapshot);renderLiveCharts(snapshot);updateGlobe(positions);const visible=(snapshot.links||[]).filter(i=>i.visible);const highRisk=visible.filter(i=>HIGH_RISK.includes(i.risk_level));document.getElementById('liveScenarioName').textContent=meta.scenarioName||snapshot.scenario_id||'-';document.getElementById('liveTimestamp').textContent=(snapshot.timestamp||'-').slice(0,19).replace('T',' ');document.getElementById('liveVisibleLinks').textContent=visible.length;document.getElementById('liveHighRisk').textContent=highRisk.length;renderEnhancementPanels(snapshot);renderSelectedInfo()}
-    async function loadTimelineSnapshot(timeS){const step=timelineStep();const safeTime=Math.max(0,Math.round(Number(timeS)||0));const params=new URLSearchParams({time_s:String(safeTime),step_s:String(step)});if(uiState.timeline.baseTime)params.set('base_time',uiState.timeline.baseTime);const payload=await api(`/snapshot?${params}`);const snap=normalizeCompatSnapshot(payload);renderLiveSnapshot(snap,payload.satellites||[],{scenarioName:payload.scenario_id});setTimelineUi(safeTime,`推演时刻 / 步长 ${step}s`);return payload}
+    async function loadTimelineSnapshot(timeS){const step=timelineStep();const safeTime=Math.max(0,Math.min(uiState.timeline.maxS,Math.round(Number(timeS)||0)));const params=new URLSearchParams({time_s:String(safeTime),step_s:String(step)});if(uiState.timeline.baseTime)params.set('base_time',uiState.timeline.baseTime);const payload=await api(`/snapshot?${params}`);const snap=normalizeCompatSnapshot(payload);renderLiveSnapshot(snap,payload.satellites||[],{scenarioName:payload.scenario_id});setTimelineUi(safeTime,`推演时刻 / 步长 ${step}s`);return payload}
     function previewTimeline(value){setTimelineUi(value,'预览推演时刻')}
     async function commitTimeline(value){uiState.timeline.playing=false;setTimelineUi(value,'正在计算目标时刻态势');try{await loadTimelineSnapshot(Number(value)||0)}catch(error){document.getElementById('timelineStatus').textContent='推演计算失败';document.getElementById('liveExplanation').textContent='指定时刻的态势推演失败。'}}
     async function jumpTimeline(direction){const next=uiState.timeline.timeS+(Number(direction)||0)*timelineStep();await commitTimeline(Math.max(0,Math.min(uiState.timeline.maxS,next)))}
@@ -312,6 +322,7 @@ const LLM_WORKFLOWS = {
         const snapshot=await api(`/api/v1/situational/current?${currentQuery}`);
         const [positions,alerts,scenario,dataSources,modeInfo]=await Promise.all([api(`/api/v1/constellation/positions?${positionsQuery}`),api('/api/v1/alerts?limit=12'),api('/api/v1/scenario/current').catch(()=>({})),api('/api/v1/scenario/data-sources').catch(()=>([])),api('/api/v1/scenario/mode').catch(()=>(null))]);
         if(modeInfo){state.scenarioMode=modeInfo;renderModeStatus()}
+        updateTimelineBounds(scenario.simulation_duration_sec);
         const scenarioId=scenario.scenario_id||snapshot.scenario_id||null;
         if(uiState.timeline.playing||uiState.timeline.baseScenarioId!==scenarioId){uiState.timeline.baseTime=snapshot.timestamp||new Date().toISOString();uiState.timeline.baseScenarioId=scenarioId;setTimelineUi(0,'实时态势')}
         state.currentSnapshot=snapshot;state.globalExplanation=snapshot.explanation||'-';appendLiveTrend(snapshot,alerts.length);renderLiveCharts(snapshot);updateGlobe(positions);
