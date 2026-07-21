@@ -211,6 +211,7 @@ th { position: sticky; top: 0; background: #101a2b; color: var(--muted); }
 .link-row:hover { border-color: rgba(56, 189, 248, .55); }
 .link-row.active { border-color: rgba(251, 191, 36, .8); background: rgba(113, 63, 18, .22); }
 .risk-normal { color: var(--ok); }
+.risk-mild { color: #60a5fa; }
 .risk-moderate { color: var(--warn); }
 .risk-severe, .risk-unavailable { color: var(--danger); }
 .alert-item { border-left: 3px solid var(--danger); padding: 8px 10px; background: rgba(127, 29, 29, .14); font-size: 12px; }

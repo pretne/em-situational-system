@@ -21,9 +21,9 @@ const LLM_WORKFLOWS = {
     function formatPercent(v){return `${formatNumber((Number(v)||0)*100,1)}%`}
     function parseCsvStrings(v){return v.split(',').map(s=>s.trim()).filter(Boolean)}
     function parseCsvNumbers(v){return parseCsvStrings(v).map(Number).filter(v=>!Number.isNaN(v))}
-    function riskWeight(level){return {normal:0,low:1,moderate:2,severe:3,unavailable:4}[level]??0}
+    function riskWeight(level){return {normal:0,mild:1,moderate:2,severe:3,unavailable:4}[level]??0}
     function riskClass(level){return `risk-${level||'normal'}`}
-    function riskColor(level,alpha=.82){const colors={normal:`rgba(52,211,153,${alpha})`,low:`rgba(96,165,250,${alpha})`,moderate:`rgba(251,191,36,${alpha})`,severe:`rgba(248,113,113,${alpha})`,unavailable:`rgba(239,68,68,${alpha})`};return colors[level]||colors.normal}
+    function riskColor(level,alpha=.82){const colors={normal:`rgba(52,211,153,${alpha})`,mild:`rgba(96,165,250,${alpha})`,moderate:`rgba(251,191,36,${alpha})`,severe:`rgba(248,113,113,${alpha})`,unavailable:`rgba(239,68,68,${alpha})`};return colors[level]||colors.normal}
     function displayLinkId(id){return (id||'').replace(/^isl_/,'')}
     function formatValue(v,d=2,unit=''){return Number.isFinite(Number(v))?`${Number(v).toFixed(d)}${unit}`:'-'}
     function formatBer(v){const n=Number(v);if(!Number.isFinite(n))return '-';return n<0.001?n.toExponential(2):n.toFixed(6)}
