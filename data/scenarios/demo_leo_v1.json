@@ -1,0 +1,166 @@
+{
+  "scenario_id": "demo_leo_v1",
+  "name": "复杂干扰演示场景 v1",
+  "description": "50 星 Walker 星座（5 个轨道面，每面 10 星）、6 座地面站、5 类共 6 个干扰源，各干扰源分别设置作用半径。",
+  "epoch": "2026-06-15T12:00:00Z",
+  "time_step_sec": 5,
+  "simulation_duration_sec": 5400,
+  "constellation": {
+    "type": "walker",
+    "planes": 5,
+    "sats_per_plane": 10,
+    "altitude_km": 550,
+    "inclination_deg": 53
+  },
+  "ground_stations": [
+    {
+      "id": "gs_beijing",
+      "name": "北京站",
+      "latitude": 39.9042,
+      "longitude": 116.4074,
+      "altitude_m": 50,
+      "antenna_gain_dbi": 42,
+      "visible_elevation_deg": 10
+    },
+    {
+      "id": "gs_sanya",
+      "name": "三亚站",
+      "latitude": 18.2545,
+      "longitude": 109.5078,
+      "altitude_m": 10,
+      "antenna_gain_dbi": 40,
+      "visible_elevation_deg": 10
+    },
+    {
+      "id": "gs_kunming",
+      "name": "昆明站",
+      "latitude": 25.0389,
+      "longitude": 102.7183,
+      "altitude_m": 1890,
+      "antenna_gain_dbi": 40,
+      "visible_elevation_deg": 10
+    },
+    {
+      "id": "gs_urumqi",
+      "name": "乌鲁木齐站",
+      "latitude": 43.8256,
+      "longitude": 87.6168,
+      "altitude_m": 800,
+      "antenna_gain_dbi": 40,
+      "visible_elevation_deg": 10
+    },
+    {
+      "id": "gs_lhasa",
+      "name": "拉萨站",
+      "latitude": 29.6500,
+      "longitude": 91.1000,
+      "altitude_m": 3650,
+      "antenna_gain_dbi": 40,
+      "visible_elevation_deg": 10
+    },
+    {
+      "id": "gs_mohe",
+      "name": "漠河站",
+      "latitude": 53.4800,
+      "longitude": 122.3700,
+      "altitude_m": 300,
+      "antenna_gain_dbi": 40,
+      "visible_elevation_deg": 10
+    }
+  ],
+  "default_links": {
+    "isl_center_freq_hz": 26000000000,
+    "isl_bandwidth_hz": 500000000,
+    "isl_tx_power_dbm": 50,
+    "sgl_center_freq_hz": 14000000000,
+    "sgl_bandwidth_hz": 200000000,
+    "sgl_tx_power_dbm": 46
+  },
+  "jammers": [
+    {
+      "id": "jam_ground_cochannel",
+      "name": "华北同频干扰",
+      "source_type": "ground_fixed",
+      "jamming_style": "co_channel",
+      "latitude": 39.0,
+      "longitude": 116.0,
+      "altitude_m": 0,
+      "tx_power_dbm": 45,
+      "center_freq_hz": 14000000000,
+      "bandwidth_hz": 50000000,
+      "antenna_gain_dbi": 12,
+      "action_radius_km": 800
+    },
+    {
+      "id": "jam_sweep_shanghai",
+      "name": "长三角扫频干扰",
+      "source_type": "ground_mobile",
+      "jamming_style": "sweep",
+      "latitude": 31.2,
+      "longitude": 121.0,
+      "altitude_m": 0,
+      "tx_power_dbm": 40,
+      "center_freq_hz": 13500000000,
+      "bandwidth_hz": 500000000,
+      "antenna_gain_dbi": 10,
+      "action_radius_km": 600
+    },
+    {
+      "id": "jam_barrage_eastsea",
+      "name": "东海宽带压制干扰",
+      "source_type": "shipborne",
+      "jamming_style": "barrage",
+      "latitude": 28.5,
+      "longitude": 124.0,
+      "altitude_m": 0,
+      "tx_power_dbm": 70,
+      "center_freq_hz": 26000000000,
+      "bandwidth_hz": 1000000000,
+      "antenna_gain_dbi": 15,
+      "action_radius_km": 350
+    },
+    {
+      "id": "jam_deceptive_xian",
+      "name": "关中欺骗干扰",
+      "source_type": "airborne",
+      "jamming_style": "deceptive",
+      "latitude": 34.5,
+      "longitude": 109.0,
+      "altitude_m": 10000,
+      "tx_power_dbm": 35,
+      "center_freq_hz": 14000000000,
+      "bandwidth_hz": 20000000,
+      "antenna_gain_dbi": 8,
+      "action_radius_km": 400
+    },
+    {
+      "id": "jam_tibet_sweep",
+      "name": "藏区扫频干扰",
+      "source_type": "ground_mobile",
+      "jamming_style": "sweep",
+      "latitude": 30.5,
+      "longitude": 92.0,
+      "altitude_m": 4500,
+      "tx_power_dbm": 38,
+      "center_freq_hz": 14000000000,
+      "bandwidth_hz": 300000000,
+      "antenna_gain_dbi": 10,
+      "action_radius_km": 550
+    },
+    {
+      "id": "jam_natural_space",
+      "name": "空间自然干扰",
+      "source_type": "natural",
+      "jamming_style": "noise",
+      "latitude": 0,
+      "longitude": 0,
+      "altitude_m": 400000,
+      "tx_power_dbm": 30,
+      "center_freq_hz": 14000000000,
+      "bandwidth_hz": 100000000,
+      "antenna_gain_dbi": 0,
+      "action_radius_km": 2000
+    }
+  ],
+  "sparse_observation_rate": 0.25
+}

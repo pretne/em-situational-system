@@ -36,6 +36,16 @@ def test_scenario_loads(manager):
     assert len(manager.satellites) == 50
 
 
+def test_demo_leo_v1_inventory(manager):
+    scenario = manager.load_scenario("demo_leo_v1.json")
+    assert len(manager.satellites) == 50
+    assert len(scenario.ground_stations) == 6
+    assert len(scenario.jammers) == 6
+    assert len({source.source_type for source in scenario.jammers}) == 5
+    assert all(source.action_radius_km is not None for source in scenario.jammers)
+    assert manager.step().links
+
+
 def test_simulation_step(manager):
     snap = manager.step()
     assert snap.timestamp is not None
