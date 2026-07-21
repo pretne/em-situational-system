@@ -1,3 +1,3 @@
-import { initDashboardPage } from './pages/DashboardPage.js?v=20260712-risk-example-1';
+import { initDashboardPage } from './pages/DashboardPage.js?v=20260721-hide-controls-1';
 
 initDashboardPage();

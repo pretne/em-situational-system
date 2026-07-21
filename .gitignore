@@ -1,4 +1,4 @@
-__pycache__/
+﻿__pycache__/
 *.py[cod]
 .env
 .env.*
@@ -19,3 +19,5 @@ tools/*
 data/experiments/*
 data/cache/*
 !data/cache/.gitkeep
+outputs/
+.tmp_report/

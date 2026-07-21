@@ -19,6 +19,8 @@ from app.models.schemas import (
     DownstreamAlert,
     ForecastRequest,
     JammerModel,
+    LLMResearchBenchmarkRequest,
+    PCFEvidencePreviewRequest,
     PredictionRequest,
     ScenarioConfig,
     ScenarioModeStatus,
@@ -32,6 +34,8 @@ from app.services.feedback import feedback_count, list_feedback, submit_feedback
 from app.services.heatmap import build_situation_heatmap
 from app.services.jammer import JammerEngine
 from app.services.llm_gateway import LLMGateway
+from app.services.llm_research import run_grounding_benchmark
+from app.services.pcf_rag import build_evidence_graph, select_minimal_evidence
 from app.services.nl2scene import nl2scene_service
 from app.services.orbit import OrbitEngine, generate_orbital_elements_constellation, generate_walker_constellation, load_satellites_from_tle_text
 from app.services.prediction import PredictionEngine
@@ -342,12 +346,22 @@ class SimulationManager:
     def _snapshot_for_query(self, payload: dict) -> SituationalSnapshot:
         if payload.get("time_s") is None:
             return self.get_snapshot()
-        if not self.current_time:
+        if not self.current_time or not self.scenario:
             raise RuntimeError("No scenario loaded")
         from datetime import timedelta
         base = self.current_time
         try:
-            self.current_time = base + timedelta(seconds=float(payload.get("time_s") or 0))
+            # The UI sends a fixed scene-time baseline when a timeline replay
+            # begins.  This makes t=0 mean "the current scene time" rather
+            # than the scenario epoch or a clock that can change mid-replay.
+            base_time = payload.get("base_time")
+            if base_time:
+                origin = datetime.fromisoformat(str(base_time).replace("Z", "+00:00"))
+                if origin.tzinfo is None:
+                    origin = origin.replace(tzinfo=self.scenario.epoch.tzinfo or timezone.utc)
+            else:
+                origin = self.scenario.epoch
+            self.current_time = origin + timedelta(seconds=float(payload.get("time_s") or 0))
             self._snapshot_cache_key = None
             return self.get_snapshot()
         finally:
@@ -647,12 +661,13 @@ class SimulationManager:
     def get_alerts(self, limit: int = 50) -> list[DownstreamAlert]:
         return self._alerts[-limit:]
 
-    def get_satellite_positions(self, realtime: bool = False) -> list[dict]:
+    def get_satellite_positions(self, realtime: bool = False, at_time: datetime | None = None) -> list[dict]:
         if not self.orbit or not self.current_time:
             return []
-        if realtime:
+        if realtime and at_time is None:
             self.sync_realtime(refresh_sources=False)
-        return [self.orbit.propagate(satellite.id, self.current_time) for satellite in self.satellites]
+        when = at_time or self.current_time
+        return [self.orbit.propagate(satellite.id, when) for satellite in self.satellites]
 
     def get_data_sources(self) -> list[DataSourceInfo]:
         return [item.model_copy(deep=True) for item in self.data_sources]
@@ -680,9 +695,9 @@ class SimulationManager:
         return {
             "scale": {"tested_scenarios": [50, 500, 1000, 3000], "rendered_satellite_limit": 300, "rendered_link_limit": 240},
             "propagation": ["P.525", "P.676", "P.618", "P.838", "BER", "capacity", "availability", "physical_consistency"],
-            "apis": ["/generate_constellation", "/tle/load", "/tle/catalog", "/orbit/load", "/orbit/catalog", "/get_itu_references", "/feedback/submit", "/feedback/list", "/query", "/spectrum/resources", "/spectrum/conflicts", "/heatmap/situation", "/prediction/forecast", "/agent/chat", "/llm/scenario/draft", "/llm/scenario/validate", "/llm/causal/report", "/llm/report", "/cognitive/explain", "/cognitive/what-if", "/cognitive/recommend", "/export/batch", "/stream/snapshot"],
+            "apis": ["/generate_constellation", "/tle/load", "/tle/catalog", "/orbit/load", "/orbit/catalog", "/get_itu_references", "/feedback/submit", "/feedback/list", "/query", "/spectrum/resources", "/spectrum/conflicts", "/heatmap/situation", "/prediction/forecast", "/agent/chat", "/llm/scenario/draft", "/llm/scenario/validate", "/llm/causal/report", "/llm/report", "/research/llm-grounding-benchmark", "/research/pcf-evidence/preview", "/cognitive/explain", "/cognitive/what-if", "/cognitive/recommend", "/export/batch", "/stream/snapshot"],
             "agent": agent_status(),
-            "cognitive": {"graph": str(self.cognitive.graph_path), "interfaces": ["/cognitive/explain", "/cognitive/what-if", "/cognitive/recommend", "/llm/causal/report"], "research_methods": ["pc_mae", "dynamic_graph_trend", "counterfactual_action_search"]},
+            "cognitive": {"graph": str(self.cognitive.graph_path), "interfaces": ["/cognitive/explain", "/cognitive/what-if", "/cognitive/recommend", "/llm/causal/report", "/research/llm-grounding-benchmark", "/research/pcf-evidence/preview"], "research_methods": ["pc_mae", "dynamic_graph_trend", "counterfactual_action_search", "llm_evidence_ablation", "pcf_rag_v1"]},
             "feedback": {"samples": feedback_count(), "interfaces": ["/feedback/submit", "/feedback/list"]},
             "orbit_inputs": ["walker", "tle", "orbital_elements"],
         }
@@ -973,6 +988,61 @@ class SimulationManager:
         else:
             response = gateway.fallback_response(fallback, **{key: value for key, value in common.items() if key != "fallback_answer"})
         return {**response, "status": "ok", "focus": focus, "narrative_generated": include_narrative and not response.get("fallback_used", True)}
+
+    def llm_grounding_benchmark(self, req: LLMResearchBenchmarkRequest) -> dict:
+        """Run a non-controlling LLM evidence ablation on the current snapshot."""
+        if not self.scenario:
+            raise RuntimeError("No scenario loaded")
+        snapshot = self.get_snapshot()
+        explanation = self.cognitive.explain(snapshot, {})
+        causal = self.llm_causal_report({"include_llm_narrative": False})
+        report = self.llm_report({"focus": "current_situation", "include_llm_narrative": False})["report"]
+        artifact_dir = settings.data_dir / "experiments" / "llm_grounding" if req.persist_artifact else None
+        return run_grounding_benchmark(
+            snapshot=snapshot,
+            explanation=explanation,
+            causal=causal,
+            report=report,
+            question=req.question,
+            variants=req.variants,
+            repetitions=req.repetitions,
+            allow_online_llm=req.allow_online_llm,
+            token_budget=req.token_budget,
+            bootstrap_samples=req.bootstrap_samples,
+            seed=req.seed,
+            require_fixed_model=req.require_fixed_model,
+            allow_dynamic_router=req.allow_dynamic_router,
+            artifact_dir=artifact_dir,
+        )
+
+    def pcf_evidence_preview(self, req: PCFEvidencePreviewRequest) -> dict:
+        """Return the full evidence graph and deterministic minimal-evidence trace."""
+        if not self.scenario:
+            raise RuntimeError("No scenario loaded")
+        snapshot = self.get_snapshot()
+        scope = {"link_id": req.link_id} if req.link_id else {}
+        explanation = self.cognitive.explain(snapshot, scope)
+        causal = self.llm_causal_report({**scope, "include_llm_narrative": False})
+        report_payload = {
+            "focus": "selected_link" if req.link_id else "current_situation",
+            "include_llm_narrative": False,
+            **scope,
+        }
+        report = self.llm_report(report_payload)["report"]
+        graph = build_evidence_graph(snapshot, explanation, causal, report, req.question)
+        selection = select_minimal_evidence(graph, req.token_budget)
+        return {
+            "status": "ok",
+            "method": "pcf_rag_v1",
+            "scenario_id": snapshot.scenario_id,
+            "timestamp": snapshot.timestamp.isoformat(),
+            "question": req.question,
+            "requested_link_id": req.link_id,
+            "target_link_id": graph.get("target_link_id"),
+            "evidence_graph": graph,
+            "selection": selection,
+        }
+
     def export_downstream_payload(self) -> dict:
         snap = self.get_snapshot()
         high_risk = [link for link in snap.links if link.risk_level.value in ("severe", "unavailable")]

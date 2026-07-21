@@ -412,6 +412,7 @@ def test_agent_online_openai_compatible_fallback_path(manager, monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "test-key")
     monkeypatch.setenv("LLM_BASE_URL", "https://example.invalid/v1")
     monkeypatch.setenv("LLM_MODEL", "unit-test-model")
+    monkeypatch.setenv("LLM_WIRE_API", "chat_completions")
     monkeypatch.setattr("app.services.agent.httpx.Client", FakeClient)
 
     answer = manager.agent_chat(AgentChatRequest(question="解释当前风险", include_context=True))
@@ -478,6 +479,7 @@ def test_agent_online_prompt_receives_tool_context(manager, monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "test-key")
     monkeypatch.setenv("LLM_BASE_URL", "https://example.invalid/v1")
     monkeypatch.setenv("LLM_MODEL", "unit-test-model")
+    monkeypatch.setenv("LLM_WIRE_API", "chat_completions")
     monkeypatch.setattr("app.services.agent.httpx.Client", FakeClient)
 
     answer = manager.agent_chat(AgentChatRequest(question="生成预测、频谱冲突和报告摘要"))
@@ -506,16 +508,38 @@ def test_query_view_additional_aggregations(manager):
     assert timed["scenario_id"] == manager.scenario.scenario_id
 
 
+def test_timeline_snapshot_uses_scenario_epoch_after_realtime_sync(manager):
+    from datetime import timedelta
+
+    manager.current_time = manager.scenario.epoch + timedelta(days=3)
+    timed = manager.query_view({"view": "snapshot", "time_s": 60})
+
+    assert timed["timestamp"].replace("Z", "+00:00") == (manager.scenario.epoch + timedelta(seconds=60)).isoformat()
+
+
+def test_timeline_snapshot_uses_current_scene_time_as_explicit_zero(manager):
+    from datetime import timedelta
+
+    scene_now = manager.scenario.epoch + timedelta(days=3)
+    timed = manager.query_view({"view": "snapshot", "time_s": 3600, "base_time": scene_now.isoformat()})
+
+    assert timed["timestamp"].replace("Z", "+00:00") == (scene_now + timedelta(hours=1)).isoformat()
+
+
 def test_inter_compat_payload_helpers(manager):
     from app.api.routes import _inter_snapshot_payload, _snapshot_json
     from app.services.scenario_manager import sim_manager
 
     scenario_path = Path(__file__).resolve().parents[2] / "data" / "scenarios" / "demo_leo_v0.json"
     sim_manager.load_scenario(scenario_path)
-    snapshot = sim_manager.get_snapshot().model_dump(mode="json")
+    from datetime import timedelta
+
+    target_time = sim_manager.scenario.epoch + timedelta(hours=1)
+    snapshot = sim_manager.query_view({"view": "snapshot", "time_s": 3600})
     payload = _inter_snapshot_payload(snapshot)
 
     assert payload["simulation_time_s"] >= 0
+    assert payload["satellites"] == sim_manager.get_satellite_positions(at_time=target_time)
     assert "time_axis" in payload
     assert payload["links"]
     assert payload["sinr"]
@@ -691,7 +715,10 @@ def test_frontend_static_contracts_and_alignment_doc():
     assert "class=\"panel globe-inspector\"" in index
     assert "id=\"page-live\"" in index
     assert "id=\"page-experiment\"" in index
-    assert "id=\"page-analysis\"" in index
+    assert "id=\"page-analysis\"" not in index
+    assert "data-page=\"analysis\"" not in index
+    assert "function generateConstellationFromUi" not in dashboard
+    assert "function applyAnalysisScopeFromUi" not in dashboard
     assert "id=\"page-charts\"" in index
     assert "id=\"timelineRange\"" in index
     assert "data-spectrum-view=\"waterfall\"" in index
@@ -710,6 +737,8 @@ def test_frontend_static_contracts_and_alignment_doc():
     assert "function renderSpectrumChart" in dashboard
     assert "function setSpectrumView" in dashboard
     assert "async function loadTimelineSnapshot" in dashboard
+    assert "setTimelineUi(safeTime,`回放快照 / 步长 ${step}s`)" in dashboard
+    assert "setTimelineUi(payload.time_axis?.time_s??safeTime" not in dashboard
     assert "function renderBudgetSummary" in dashboard
     assert "function renderSpectrumResourcePanel" in dashboard
     assert "function renderHeatmapPanel" in dashboard

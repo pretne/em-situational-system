@@ -11,7 +11,7 @@ function loadAgentHistory(){
     return Array.isArray(value)?value.filter(item=>['user','assistant'].includes(item?.role)&&typeof item?.content==='string').slice(-12):[];
   }catch{return []}
 }
-const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 5, spectrumView: 'waterfall', llmWorkflow: 'scenario', agentCollapsed: true, agentHistory: loadAgentHistory(), pendingScenarioDraft: null, timeline: { playing: true, timeS: 0, maxS: 86400 } };
+const uiState = { activePage: 'live', experimentPage: 1, casePage: 1, pageSize: 5, spectrumView: 'waterfall', llmWorkflow: 'scenario', agentCollapsed: true, agentHistory: loadAgentHistory(), pendingScenarioDraft: null, timeline: { playing: true, timeS: 0, maxS: 86400, baseTime: null, baseScenarioId: null } };
 const LLM_WORKFLOWS = {
   scenario: { index: '01', title: '创建场景', description: '一句话生成可校验的仿真草案', label: '描述你想创建的仿真场景', action: '生成并校验场景草案', sample: '生成50颗卫星、2个地面站、1个14GHz同频干扰源，功率42dBm' },
   attribution: { index: '02', title: '解释风险', description: '用反事实实验定位链路风险来源', action: '分析风险来源' },
@@ -272,16 +272,16 @@ const LLM_WORKFLOWS = {
     }
     function timelineStep(){return Math.max(1,Math.min(3600,Number(document.getElementById('timelineStep')?.value||60)))}
     function formatDurationSec(seconds){const v=Math.max(0,Math.round(Number(seconds)||0));const h=Math.floor(v/3600);const m=Math.floor((v%3600)/60);const s=v%60;return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`}
-    function setTimelineUi(timeS,status){uiState.timeline.timeS=Math.max(0,Math.min(uiState.timeline.maxS,Number(timeS)||0));const range=document.getElementById('timelineRange');const clock=document.getElementById('timelineClock');const label=document.getElementById('timelineStatus');const play=document.getElementById('timelinePlayButton');if(range)range.value=String(Math.round(uiState.timeline.timeS));if(clock)clock.textContent=formatDurationSec(uiState.timeline.timeS);if(label)label.textContent=status||(uiState.timeline.playing?'实时刷新':'暂停回放');if(play)play.textContent=uiState.timeline.playing?'暂停':'播放'}
+    function setTimelineUi(timeS,status){uiState.timeline.timeS=Math.max(0,Math.min(uiState.timeline.maxS,Number(timeS)||0));const range=document.getElementById('timelineRange');const clock=document.getElementById('timelineClock');const label=document.getElementById('timelineStatus');const play=document.getElementById('timelinePlayButton');if(range)range.value=String(Math.round(uiState.timeline.timeS));if(clock)clock.textContent=formatDurationSec(uiState.timeline.timeS);if(label)label.textContent=status||(uiState.timeline.playing?'实时态势':'前向推演已暂停');if(play)play.textContent=uiState.timeline.playing?'暂停':'实时'}
     function normalizeCompatSnapshot(payload){return {...payload,timestamp:payload.time_axis?.timestamp||payload.current_time||new Date().toISOString(),spectrum_grid:payload.spectrum||payload.spectrum_grid,jammers:payload.interference||payload.jammers||[],explanation:payload.explanation||'兼容快照已加载。'}}
     function renderLiveSnapshot(snapshot,positions=[],meta={}){state.currentSnapshot=snapshot;state.globalExplanation=snapshot.explanation||state.globalExplanation||'-';appendLiveTrend(snapshot);renderLiveCharts(snapshot);updateGlobe(positions);const visible=(snapshot.links||[]).filter(i=>i.visible);const highRisk=visible.filter(i=>HIGH_RISK.includes(i.risk_level));document.getElementById('liveScenarioName').textContent=meta.scenarioName||snapshot.scenario_id||'-';document.getElementById('liveTimestamp').textContent=(snapshot.timestamp||'-').slice(0,19).replace('T',' ');document.getElementById('liveVisibleLinks').textContent=visible.length;document.getElementById('liveHighRisk').textContent=highRisk.length;renderEnhancementPanels(snapshot);renderSelectedInfo()}
-    async function loadTimelineSnapshot(timeS){const step=timelineStep();const safeTime=Math.max(0,Math.round(Number(timeS)||0));const payload=await api(`/snapshot?time_s=${safeTime}&step_s=${step}`);const snap=normalizeCompatSnapshot(payload);renderLiveSnapshot(snap,payload.satellites||[],{scenarioName:payload.scenario_id});setTimelineUi(payload.time_axis?.time_s??safeTime,`回放快照 / 步长 ${step}s`);return payload}
-    function previewTimeline(value){setTimelineUi(value,'预览时间点')}
-    async function commitTimeline(value){uiState.timeline.playing=false;setTimelineUi(value,'加载快照中');try{await loadTimelineSnapshot(Number(value)||0)}catch(error){document.getElementById('timelineStatus').textContent='快照加载失败';document.getElementById('liveExplanation').textContent='指定时间态势快照加载失败。'}}
+    async function loadTimelineSnapshot(timeS){const step=timelineStep();const safeTime=Math.max(0,Math.round(Number(timeS)||0));const params=new URLSearchParams({time_s:String(safeTime),step_s:String(step)});if(uiState.timeline.baseTime)params.set('base_time',uiState.timeline.baseTime);const payload=await api(`/snapshot?${params}`);const snap=normalizeCompatSnapshot(payload);renderLiveSnapshot(snap,payload.satellites||[],{scenarioName:payload.scenario_id});setTimelineUi(safeTime,`推演时刻 / 步长 ${step}s`);return payload}
+    function previewTimeline(value){setTimelineUi(value,'预览推演时刻')}
+    async function commitTimeline(value){uiState.timeline.playing=false;setTimelineUi(value,'正在计算目标时刻态势');try{await loadTimelineSnapshot(Number(value)||0)}catch(error){document.getElementById('timelineStatus').textContent='推演计算失败';document.getElementById('liveExplanation').textContent='指定时刻的态势推演失败。'}}
     async function jumpTimeline(direction){const next=uiState.timeline.timeS+(Number(direction)||0)*timelineStep();await commitTimeline(Math.max(0,Math.min(uiState.timeline.maxS,next)))}
     async function toggleTimelinePlay(){uiState.timeline.playing=!uiState.timeline.playing;setTimelineUi(uiState.timeline.timeS);if(uiState.timeline.playing){await refreshLiveView({realtime:true})}}
     function downloadJsonPayload(filename,payload){const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url)}
-    async function exportSituationJson(){const payload=await api(`/snapshot?time_s=${Math.round(uiState.timeline.timeS)}&step_s=${timelineStep()}`);downloadJsonPayload(`em-situation-snapshot-${Date.now()}.json`,payload)}
+    async function exportSituationJson(){const params=new URLSearchParams({time_s:String(Math.round(uiState.timeline.timeS)),step_s:String(timelineStep())});if(uiState.timeline.baseTime)params.set('base_time',uiState.timeline.baseTime);const payload=await api(`/snapshot?${params}`);downloadJsonPayload(`em-situation-snapshot-${Date.now()}.json`,payload)}
     async function exportBatchJson(){const step=timelineStep();const end=Math.max(step,Math.round(uiState.timeline.timeS)||3600);const payload=await api(`/api/v1/export/batch?start_sec=0&end_sec=${end}&step_sec=${step}`);downloadJsonPayload(`em-batch-${Date.now()}.json`,payload)}
     async function exportReportJson(){const payload=await api('/api/v1/export/report');downloadJsonPayload(`em-report-${Date.now()}.json`,payload)}
     function renderModeStatus(){
@@ -312,6 +312,8 @@ const LLM_WORKFLOWS = {
         const snapshot=await api(`/api/v1/situational/current?${currentQuery}`);
         const [positions,alerts,scenario,dataSources,modeInfo]=await Promise.all([api(`/api/v1/constellation/positions?${positionsQuery}`),api('/api/v1/alerts?limit=12'),api('/api/v1/scenario/current').catch(()=>({})),api('/api/v1/scenario/data-sources').catch(()=>([])),api('/api/v1/scenario/mode').catch(()=>(null))]);
         if(modeInfo){state.scenarioMode=modeInfo;renderModeStatus()}
+        const scenarioId=scenario.scenario_id||snapshot.scenario_id||null;
+        if(uiState.timeline.playing||uiState.timeline.baseScenarioId!==scenarioId){uiState.timeline.baseTime=snapshot.timestamp||new Date().toISOString();uiState.timeline.baseScenarioId=scenarioId;setTimelineUi(0,'实时态势')}
         state.currentSnapshot=snapshot;state.globalExplanation=snapshot.explanation||'-';appendLiveTrend(snapshot,alerts.length);renderLiveCharts(snapshot);updateGlobe(positions);
         const visible=(snapshot.links||[]).filter(i=>i.visible);const highRisk=visible.filter(i=>HIGH_RISK.includes(i.risk_level));
         document.getElementById('liveScenarioName').textContent=scenario.name||snapshot.scenario_id||'-';
@@ -336,20 +338,40 @@ const LLM_WORKFLOWS = {
       if(Number.isFinite(riskMin))params.set('risk_min',String(riskMin));
       return params.toString()
     }
-    function renderSpectrumResourcePanel(resources={},snapshot={}){
+    function renderSpectrumResourcePanel(resources={},snapshot={},isFiltered=false){
       const summary=resources.summary||{};
-      const conflicts=(resources.conflict_bins||resources.conflicts||[]).slice(0,5);
-      const composite=resources.composite_interference||snapshot?.kpi?.composite_interference||{};
+      const conflicts=(resources.conflict_bins||resources.conflicts||[]).slice(0,8);
+      const composite=resources.composite_interference||{};
       const dominantSources=composite.dominant_sources||[];
-      const filtered=`过滤后分配 ${summary.filtered_allocation_count??summary.allocation_count??0} 条 / 冲突 ${summary.filtered_conflict_count??summary.conflict_count??0} 项`;
-      const rows=[
-        filtered,
-        `总分配 ${summary.allocation_count||0} 条 / 总冲突 ${summary.conflict_count||0} 项 / 高风险 ${summary.high_risk_conflict_count||0} 项`,
-        `冲突类型 ${formatList(summary.conflict_types||resources.conflict_types)}`,
-        `活跃干扰源 ${composite.active_source_count||0} 个 / 受扰链路 ${composite.affected_link_count||0} 条`,
-        ...dominantSources.slice(0,3).map(i=>`主导干扰源 ${i.jammer_id||i.id||'-'} | ${i.mode||i.jamming_style||'-'} | 影响 ${i.affected_link_count||0} 条`),
-        ...conflicts.map(i=>`Top冲突 ${i.link_id||i.left_link_id||i.link_a||i.jammer_id||'-'} | ${i.conflict_type||i.relation||i.classification||'-'} | 风险 ${formatNumber(i.risk_score,1)}`)
-      ];
+      const filteredCount=summary.filtered_allocation_count??summary.allocation_count??0;
+      const filteredConflictCount=summary.filtered_conflict_count??summary.conflict_count??0;
+      const isActive=isFiltered&&(summary.filtered_allocation_count!==undefined);
+      const rows=[];
+      if(isActive){
+        const allocs=(resources.allocations||[]).slice(0,30);
+        rows.push(`<span class="filter-badge">过滤生效</span> 链路 ${filteredCount} 条 / 冲突 ${filteredConflictCount} 项`);
+        if(allocs.length>0){
+          rows.push(`<div class="mini-title">过滤结果</div>`);
+          allocs.forEach(a=>{
+            rows.push(`<div class="alloc-row"><span>${a.link_id||'-'}</span><span>${a.link_type||'-'} | ${a.region||'-'} | ${formatValue(a.center_freq_hz?a.center_freq_hz/1e9:null,1,'GHz')} | 风险 ${formatNumber(a.risk_score,0)}</span></div>`);
+          });
+        }
+        if(conflicts.length>0){
+          rows.push(`<div class="mini-title">冲突 Top${Math.min(conflicts.length,5)}</div>`);
+          conflicts.slice(0,5).forEach(i=>{
+            rows.push(`<div class="conflict-row">${i.link_id||i.left_link_id||i.link_a||i.jammer_id||'-'} | ${i.conflict_type||i.relation||'-'} | 风险 ${formatNumber(i.risk_score,1)}</div>`);
+          });
+        }
+        if(filteredCount===0)rows.push(`<div class="empty">当前过滤条件下无匹配链路。</div>`);
+      }else{
+        rows.push(
+          `总分配 ${summary.allocation_count||0} 条 / 总冲突 ${summary.conflict_count||0} 项 / 高风险 ${summary.high_risk_conflict_count||0} 项`,
+          `冲突类型 ${formatList(summary.conflict_types||resources.conflict_types)}`,
+          ...(composite.active_source_count!==undefined?[`活跃干扰源 ${composite.active_source_count||0} 个 / 受扰链路 ${composite.affected_link_count||0} 条`]:[]),
+          ...dominantSources.slice(0,3).map(i=>`主导干扰源 ${i.jammer_id||i.id||'-'} | ${i.mode||i.jamming_style||'-'} | 影响 ${i.affected_link_count||0} 条`),
+          ...conflicts.slice(0,5).map(i=>`Top冲突 ${i.link_id||i.left_link_id||i.link_a||i.jammer_id||'-'} | ${i.conflict_type||i.relation||i.classification||'-'} | 风险 ${formatNumber(i.risk_score,1)}`)
+        );
+      }
       return rows.map(i=>`<div>${i}</div>`).join('')||'<div class="empty">暂无频谱资源。</div>'
     }
     function renderHeatmapPanel(heat={},resources={}){
@@ -367,25 +389,43 @@ const LLM_WORKFLOWS = {
       ];
       return rows.map(i=>`<div>${i}</div>`).join('')||'<div class="empty">暂无热力数据。</div>'
     }
-    function renderEnhancementPanels(snapshot,resourceOverride=null){
+    function renderEnhancementPanels(snapshot,resourceOverride=null,isFiltered=false){
       const resources=snapshot?.spectrum_resources||{};
       const displayResources=resourceOverride||resources;
       const heat=snapshot?.situation_heatmap||{};
       const spectrumPanel=document.getElementById('spectrumResourcePanel');
       const heatmapPanel=document.getElementById('heatmapPanel');
-      if(spectrumPanel)spectrumPanel.innerHTML=renderSpectrumResourcePanel(displayResources,snapshot);
+      if(spectrumPanel)spectrumPanel.innerHTML=renderSpectrumResourcePanel(displayResources,snapshot,isFiltered);
       if(heatmapPanel)heatmapPanel.innerHTML=renderHeatmapPanel(heat,resources);
     }
 
     async function refreshEnhancementPanels(){
-      const snapshot=state.currentSnapshot||await api('/api/v1/situational/current');
-      renderEnhancementPanels(snapshot);
+      const snapshot=await api('/api/v1/situational/current');
+      const hasActiveFilters=spectrumFilterParams()!=='';
+      if(hasActiveFilters){
+        await applySpectrumResourceFilters();
+      }else{
+        renderEnhancementPanels(snapshot,null,false);
+      }
     }
     async function applySpectrumResourceFilters(){
       const query=spectrumFilterParams();
       const resources=await api(`/api/v1/spectrum/resources${query?`?${query}`:''}`);
       const snapshot=state.currentSnapshot||await api('/api/v1/situational/current');
-      renderEnhancementPanels(snapshot,resources);
+      renderEnhancementPanels(snapshot,resources,true);
+    }
+    function resetSpectrumResourceFilters(){
+      const linkType=document.getElementById('spectrumFilterLinkType');
+      const region=document.getElementById('spectrumFilterRegion');
+      const freqMin=document.getElementById('spectrumFilterFreqMin');
+      const freqMax=document.getElementById('spectrumFilterFreqMax');
+      const riskMin=document.getElementById('spectrumFilterRiskMin');
+      if(linkType)linkType.value='';
+      if(region)region.value='';
+      if(freqMin)freqMin.value='';
+      if(freqMax)freqMax.value='';
+      if(riskMin)riskMin.value='';
+      refreshEnhancementPanels();
     }
 
     async function refreshAgentStatus(){
@@ -614,17 +654,12 @@ const LLM_WORKFLOWS = {
       }
       hint.textContent=state.selectedLinkId?`将生成 ${displayLinkId(state.selectedLinkId)} 的链路简报。`:'将生成当前场景的全局态势简报。';
     }
-    function updateRiskExplanationExample(){
-      const example=document.getElementById('agentRiskExplanationExample');
-      if(example)example.hidden=uiState.llmWorkflow!=='attribution';
-    }
     function setLlmWorkflow(workflow){
       if(!LLM_WORKFLOWS[workflow])return;uiState.llmWorkflow=workflow;const config=LLM_WORKFLOWS[workflow];
       document.querySelectorAll('.agent-workflow-card').forEach(item=>{const active=item.dataset.workflow===workflow;item.classList.toggle('active',active);item.setAttribute('aria-pressed',String(active))});
       const inputShell=document.getElementById('agentInputShell');const label=document.getElementById('agentPromptLabel');const input=document.getElementById('agentQuestion');const action=document.getElementById('agentRunButton');
       if(inputShell)inputShell.hidden=workflow!=='scenario';if(label)label.textContent=config.label||'';if(input&&workflow==='scenario'&&!input.value.trim())input.value=config.sample;if(action)action.textContent=config.action;
       updateAgentContext();
-      updateRiskExplanationExample();
     }
     function runSelectedLlmWorkflow(){if(uiState.llmWorkflow==='scenario')return draftScenarioFromText();if(uiState.llmWorkflow==='attribution')return runCausalReport();return runSmartReport()}
     function fillAgentExample(){const input=document.getElementById('agentQuestion');if(input){input.value=LLM_WORKFLOWS.scenario.sample;input.focus()}}
@@ -638,6 +673,11 @@ const LLM_WORKFLOWS = {
       if(button){button.textContent='收起';button.setAttribute('aria-label','收起 AI 助手');}
     }
     function toggleAgentCollapsed(){setAgentCollapsed(!uiState.agentCollapsed)}
+    function toggleAgentMaximized(){
+      const card=document.querySelector('.agent-card.llm-assistant');const button=document.getElementById('agentExpandButton');
+      if(!card)return;const maximized=card.classList.toggle('is-maximized');
+      if(button){button.textContent=maximized?'还原':'放大';button.setAttribute('aria-pressed',String(maximized));button.setAttribute('aria-label',maximized?'还原 AI 助手面板大小':'放大 AI 助手面板');}
+    }
     function optionalNumber(id, scale=1){const raw=document.getElementById(id)?.value?.trim();if(!raw)return null;const n=Number(raw);return Number.isFinite(n)?n*scale:null}
     function setPanelHtml(id, html){const target=document.getElementById(id);if(target)target.innerHTML=html}
     async function refreshInterOpsPanels(){
@@ -750,8 +790,9 @@ function organizeLlmPilotActions(){
   const badge=document.createElement('button');badge.id='agentModeBadge';badge.className='agent-mode-badge';badge.type='button';badge.textContent='正在连接';badge.addEventListener('click',refreshAgentStatus);
   const heroActions=document.createElement('div');heroActions.className='agent-hero-actions';
   const collapseButton=document.createElement('button');collapseButton.id='agentCollapseButton';collapseButton.className='agent-collapse-button';collapseButton.type='button';collapseButton.addEventListener('click',toggleAgentCollapsed);
+  const expandButton=document.createElement('button');expandButton.id='agentExpandButton';expandButton.className='agent-expand-button';expandButton.type='button';expandButton.textContent='放大';expandButton.setAttribute('aria-label','放大 AI 助手面板');expandButton.setAttribute('aria-pressed','false');expandButton.addEventListener('click',toggleAgentMaximized);
   const libraryButton=document.createElement('button');libraryButton.type='button';libraryButton.className='agent-library-button';libraryButton.textContent='场景库';libraryButton.addEventListener('click',openScenarioLibrary);
-  heroActions.append(libraryButton,badge,collapseButton);hero.append(heading,heroActions);card.appendChild(hero);
+  heroActions.append(libraryButton,badge,expandButton,collapseButton);hero.append(heading,heroActions);card.appendChild(hero);
 
   const conversationHeader=document.createElement('div');conversationHeader.className='agent-conversation-header';
   const conversationTitle=document.createElement('strong');conversationTitle.textContent='连续对话';
@@ -779,13 +820,6 @@ function organizeLlmPilotActions(){
   card.appendChild(workflowGrid);
 
   const context=document.createElement('div');context.id='agentContextHint';context.className='agent-context-hint';card.appendChild(context);
-  const riskExample=document.createElement('section');riskExample.id='agentRiskExplanationExample';riskExample.className='agent-risk-example';riskExample.hidden=true;
-  const exampleTitle=document.createElement('strong');exampleTitle.textContent='如何理解归因结果（静态示例）';
-  const exampleNote=document.createElement('small');exampleNote.textContent='⚠ 以下为固定示例数值，仅说明归因结果的阅读方式，不代表当前仿真场景。';
-  const exampleGrid=document.createElement('div');exampleGrid.className='agent-risk-example-grid';
-  [['基线 SINR','-4.2 dB'],['移除频谱冲突后','3.8 dB'],['改善幅度','+8.0 dB'],['归因贡献度','72.4%']].forEach(([label,value])=>{const item=document.createElement('div');const key=document.createElement('span');key.textContent=label;const number=document.createElement('b');number.textContent=value;item.append(key,number);exampleGrid.appendChild(item)});
-  const explanation=document.createElement('p');explanation.textContent='含义（示意）：在当前仿真副本中，若消除频谱重叠，链路 SINR 从 -4.2 dB 改善至 3.8 dB；因此频谱冲突是优先排查因素。72.4% 表示该因素在所有候选归因中的相对占比，不是现实世界的绝对因果概率。实际归因结果取决于当前选中的链路和仿真状态。';
-  riskExample.append(exampleTitle,exampleNote,exampleGrid,explanation);card.appendChild(riskExample);
   const inputShell=document.createElement('div');inputShell.id='agentInputShell';inputShell.className='agent-input-shell';
   const labelRow=document.createElement('div');labelRow.className='agent-input-label';
   const label=document.createElement('label');label.id='agentPromptLabel';label.setAttribute('for','agentQuestion');
@@ -828,6 +862,7 @@ function exposeDashboardActions(){
     setListPage,
     refreshEnhancementPanels,
     applySpectrumResourceFilters,
+    resetSpectrumResourceFilters,
     setSpectrumView,
     askAgent,
     askAgentQuick,

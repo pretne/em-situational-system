@@ -40,7 +40,7 @@ class SituationalEngine:
 
     def _build_links(self, when: datetime) -> list[LinkState]:
         defaults = self.scenario.default_links
-        isl = self.orbit.build_isl_links(when, max_range_km=2500)
+        isl = self.orbit.build_isl_links(when, max_range_km=4500, defaults=defaults)
         sgl = self.orbit.build_sgl_links(when, defaults)
         isl = isl[:200]
         all_links = isl + sgl

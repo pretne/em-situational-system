@@ -142,6 +142,26 @@ class JammerEngine:
         import numpy as np
         j_ecef = self.jammer_ecef(jammer, when)
         dist_m = max(np.linalg.norm(rx_ecef - j_ecef), 1.0)
+        dist_km = dist_m / 1000.0
+
+        # Respect action_radius_km if set — jammer has no effect beyond this range
+        if jammer.action_radius_km is not None and dist_km > jammer.action_radius_km:
+            return {"id": jammer.id, "rx_power_dbm": -999.0, "overlap": 0.0,
+                    "distance_km": round(dist_km, 3),
+                    "action_radius_km": jammer.action_radius_km, "suppressed": True}
+
+        # Earth-horizon blockage: ground/air/ship jammers can't affect receivers over the horizon
+        if jammer.source_type.value not in ("space", "natural"):
+            try:
+                rx_r = float(np.linalg.norm(rx_ecef))
+                rx_alt_m = max(rx_r - 6371000.0, 0.0)
+            except Exception:
+                rx_alt_m = 0.0
+            jam_horizon_km = 3.57 * (math.sqrt(max(jammer.altitude_m, 0.0)) + math.sqrt(max(rx_alt_m, 0.0)))
+            if dist_km > jam_horizon_km + 300.0:
+                return {"id": jammer.id, "rx_power_dbm": -999.0, "overlap": 0.0,
+                        "distance_km": round(dist_km, 3), "suppressed": True,
+                        "reason": "earth_blockage"}
         eff_bw = effective_jamming_bandwidth(jammer.jamming_style, jammer.bandwidth_hz)
         overlap = self.spectrum_overlap_fraction(link_freq_hz, link_bw_hz, jammer.center_freq_hz, eff_bw, jammer.jamming_style)
         if overlap <= 0:

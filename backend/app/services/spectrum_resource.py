@@ -178,6 +178,7 @@ def filter_spectrum_resources(model: dict[str, Any], link_type: str | None = Non
         **model.get("summary", {}),
         "filtered_allocation_count": len(result),
         "filtered_conflict_count": len(filtered_conflicts),
+        "filtered_high_risk_conflict_count": sum(1 for item in filtered_conflicts if item["risk_score"] >= 60),
     }
     return filtered
 

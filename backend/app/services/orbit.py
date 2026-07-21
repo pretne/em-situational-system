@@ -225,10 +225,14 @@ class OrbitEngine:
             "ecef_m": position_m.tolist(),
         }
 
-    def build_isl_links(self, when: datetime, max_range_km: float = 5000) -> list[LinkConfigModel]:
+    def build_isl_links(self, when: datetime, max_range_km: float = 5000, defaults: dict | None = None) -> list[LinkConfigModel]:
         positions = {s.id: self.propagate(s.id, when) for s in self.satellites}
         links: list[LinkConfigModel] = []
         sat_ids = list(positions.keys())
+        cfg = defaults or {}
+        isl_freq = cfg.get("isl_center_freq_hz", 26e9)
+        isl_bw = cfg.get("isl_bandwidth_hz", 500e6)
+        isl_tx = cfg.get("isl_tx_power_dbm", 20)
         for i, sid in enumerate(sat_ids):
             ri = np.array(positions[sid]["ecef_m"])
             for sid2 in sat_ids[i + 1:]:
@@ -239,9 +243,9 @@ class OrbitEngine:
                         link_type=LinkType.ISL,
                         source_id=sid,
                         target_id=sid2,
-                        center_freq_hz=26e9,
-                        bandwidth_hz=500e6,
-                        tx_power_dbm=20,
+                        center_freq_hz=isl_freq,
+                        bandwidth_hz=isl_bw,
+                        tx_power_dbm=isl_tx,
                     ))
         return links
 

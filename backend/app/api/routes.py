@@ -19,6 +19,8 @@ from app.models.schemas import (
     ImportScenarioRequest,
     LLMCausalReportRequest,
     LLMReportRequest,
+    LLMResearchBenchmarkRequest,
+    PCFEvidencePreviewRequest,
     LLMScenarioConfirmRequest,
     LLMScenarioDraftRequest,
     LLMScenarioValidateRequest,
@@ -94,6 +96,9 @@ def _sinr_records(snapshot: dict) -> list[dict]:
 def _inter_snapshot_payload(snapshot: dict, step_s: int | None = None) -> dict:
     links = snapshot.get("links", [])
     visible = [link for link in links if link.get("visible")]
+    from datetime import datetime
+
+    snapshot_time = datetime.fromisoformat(str(snapshot["timestamp"]).replace("Z", "+00:00"))
     risk_dimensions = sim_manager.risk.assess_dimensions(sim_manager.get_snapshot()) if sim_manager.risk else {}
     forecast = sim_manager.forecast(ForecastRequest(horizons_s=[30, 60, 300, 600]))
     return {
@@ -105,7 +110,9 @@ def _inter_snapshot_payload(snapshot: dict, step_s: int | None = None) -> dict:
         "kpi": snapshot.get("kpi", {}),
         "full_counts": snapshot.get("full_counts", {}),
         "rendered_counts": snapshot.get("rendered_counts", {}),
-        "satellites": sim_manager.get_satellite_positions(),
+        # The snapshot query restores the live clock after generating the
+        # target state, so propagate explicitly at the snapshot timestamp.
+        "satellites": sim_manager.get_satellite_positions(at_time=snapshot_time),
         "links": links,
         "interference": snapshot.get("jammers", []),
         "composite_interference": snapshot.get("kpi", {}).get("composite_interference", {
@@ -400,6 +407,22 @@ def llm_report(req: LLMReportRequest):
     except RuntimeError as exc:
         raise HTTPException(400, str(exc))
 
+
+@router.post("/research/llm-grounding-benchmark")
+def llm_grounding_benchmark(req: LLMResearchBenchmarkRequest):
+    try:
+        return sim_manager.llm_grounding_benchmark(req)
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.post("/research/pcf-evidence/preview")
+def pcf_evidence_preview(req: PCFEvidencePreviewRequest):
+    try:
+        return sim_manager.pcf_evidence_preview(req)
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(400, str(exc))
+
 @router.get("/capabilities")
 def capabilities():
     return sim_manager.capabilities()
@@ -565,10 +588,13 @@ async def stream_snapshot(interval_s: float = Query(default=2.0, ge=0.5, le=30.0
 def compat_snapshot(
     time_s: float | None = Query(default=None, ge=0),
     step_s: int | None = Query(default=None, ge=1, le=3600),
+    base_time: str | None = Query(default=None),
 ):
     payload = {"view": "snapshot"}
     if time_s is not None:
         payload["time_s"] = time_s
+    if base_time:
+        payload["base_time"] = base_time
     snapshot = sim_manager.query_view(payload) if time_s is not None else _snapshot_json()
     return _inter_snapshot_payload(snapshot, step_s=step_s)
 

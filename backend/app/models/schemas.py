@@ -289,6 +289,42 @@ class LLMReportRequest(BaseModel):
     link_id: str | None = None
     include_llm_narrative: bool = True
 
+
+class LLMResearchBenchmarkRequest(BaseModel):
+    question: str = "解释当前最高风险链路、主要证据归因，并给出受约束的候选建议。"
+    variants: list[Literal[
+        "rules_baseline",
+        "llm_ungrounded",
+        "llm_evidence",
+        "llm_evidence_rag",
+        "llm_pcf_rag",
+        "llm_pcf_rag_verified",
+    ]] = Field(
+        default_factory=lambda: [
+            "llm_ungrounded",
+            "llm_evidence",
+            "llm_evidence_rag",
+            "llm_pcf_rag",
+            "llm_pcf_rag_verified",
+            "rules_baseline",
+        ],
+        min_length=1,
+    )
+    repetitions: int = Field(3, ge=1, le=10)
+    allow_online_llm: bool = False
+    persist_artifact: bool = True
+    token_budget: int = Field(1800, ge=256, le=6000)
+    bootstrap_samples: int = Field(2000, ge=100, le=10000)
+    seed: int = 20260715
+    require_fixed_model: bool = True
+    allow_dynamic_router: bool = False
+
+
+class PCFEvidencePreviewRequest(BaseModel):
+    question: str = "解释当前最高风险链路、主要证据归因，并给出受约束的候选建议。"
+    link_id: str | None = None
+    token_budget: int = Field(1800, ge=256, le=6000)
+
 class ExperimentConfig(BaseModel):
     name: str = "research_validation"
     scenario_paths: list[str] = Field(default_factory=lambda: ["tle_online_v0.json"], min_length=1)

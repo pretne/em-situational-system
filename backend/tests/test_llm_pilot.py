@@ -100,15 +100,77 @@ def test_gateway_offline_contract_is_fast_and_secret_free():
 
 def test_gateway_online_success_contract():
     calls: list[int] = []
-    payload = {"choices": [{"message": {"content": "evidence-only answer"}}], "usage": {"prompt_tokens": 4, "completion_tokens": 3, "total_tokens": 7}}
+    payload = {
+        "model": "provider-routed-model-v1",
+        "system_fingerprint": "fp-test",
+        "choices": [{"message": {"content": "evidence-only answer"}}],
+        "usage": {"prompt_tokens": 4, "completion_tokens": 3, "total_tokens": 7},
+    }
     gateway = LLMGateway(_online_config(), _client_factory(payload, calls))
     result = gateway.chat([{"role": "user", "content": "hello"}], fallback_answer="local", feature_name="contract_test")
     assert REQUIRED_GATEWAY_FIELDS <= result.keys()
     assert result["mode"] == "online"
     assert result["fallback_used"] is False
     assert result["token_usage"]["total_tokens"] == 7
+    assert result["requested_model"] == "test-model"
+    assert result["response_model"] == "provider-routed-model-v1"
+    assert result["system_fingerprint"] == "fp-test"
     assert len(calls) == 1
     assert "super-secret-test-key" not in json.dumps(result)
+
+
+def test_gateway_responses_api_contract():
+    calls: list[dict] = []
+    payload = {
+        "model": "gpt-5.5-provider-build",
+        "output": [
+            {
+                "type": "message",
+                "content": [{"type": "output_text", "text": "grounded response"}],
+            }
+        ],
+        "usage": {"input_tokens": 5, "output_tokens": 4, "total_tokens": 9},
+    }
+
+    class Client:
+        def __init__(self, timeout):
+            assert timeout == 20
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def post(self, url, json, headers):
+            calls.append({"url": url, "json": json})
+            return _Response(payload)
+
+    config = LLMConfig(
+        provider="openai",
+        api_key="super-secret-test-key",
+        base_url="https://example.invalid",
+        model="gpt-5.5",
+        wire_api="responses",
+        reasoning_effort="xhigh",
+        disable_response_storage=True,
+    )
+    result = LLMGateway(config, Client).chat(
+        [{"role": "user", "content": "hello"}],
+        fallback_answer="local",
+        feature_name="responses_contract_test",
+    )
+
+    assert result["mode"] == "online"
+    assert result["answer"] == "grounded response"
+    assert result["token_usage"]["prompt_tokens"] == 5
+    assert result["token_usage"]["completion_tokens"] == 4
+    assert result["token_usage"]["total_tokens"] == 9
+    assert calls[0]["url"] == "https://example.invalid/responses"
+    assert calls[0]["json"]["input"] == [{"role": "user", "content": "hello"}]
+    assert calls[0]["json"]["max_output_tokens"] == 1100
+    assert calls[0]["json"]["reasoning"] == {"effort": "xhigh"}
+    assert calls[0]["json"]["store"] is False
 
 
 @pytest.mark.parametrize("status,expected_calls", [(429, 2), (500, 2), (400, 1)])

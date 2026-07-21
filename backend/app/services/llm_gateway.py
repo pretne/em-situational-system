@@ -26,6 +26,9 @@ class LLMConfig:
     model: str
     timeout_s: float = 20.0
     token_budget: int = 6000
+    wire_api: str = "chat_completions"
+    reasoning_effort: str | None = None
+    disable_response_storage: bool = True
 
     @property
     def online(self) -> bool:
@@ -46,14 +49,26 @@ def _bounded_int(value: str, default: int, low: int, high: int) -> int:
         return default
 
 
+def _env_bool(value: str, default: bool) -> bool:
+    normalized = (value or "").strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    return default
+
+
 def llm_config_from_env() -> LLMConfig:
     return LLMConfig(
         provider=os.getenv("LLM_PROVIDER", "offline").strip().lower(),
         api_key=os.getenv("LLM_API_KEY", "").strip(),
         base_url=os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").strip().rstrip("/"),
         model=os.getenv("LLM_MODEL", "gpt-4o-mini").strip(),
-        timeout_s=_bounded_float(os.getenv("LLM_TIMEOUT_S", "20"), 20.0, 1.0, 20.0),
+        timeout_s=_bounded_float(os.getenv("LLM_TIMEOUT_S", "20"), 20.0, 1.0, 180.0),
         token_budget=_bounded_int(os.getenv("LLM_TOKEN_BUDGET", "6000"), 6000, 256, 20000),
+        wire_api=os.getenv("LLM_WIRE_API", "chat_completions").strip().lower(),
+        reasoning_effort=os.getenv("LLM_REASONING_EFFORT", "").strip().lower() or None,
+        disable_response_storage=_env_bool(os.getenv("LLM_DISABLE_RESPONSE_STORAGE", "true"), True),
     )
 
 
@@ -102,7 +117,20 @@ class LLMGateway:
             "has_api_key": bool(self.config.api_key),
             "timeout_s": self.config.timeout_s,
             "token_budget": self.config.token_budget,
-            "env_keys": ["LLM_PROVIDER", "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_TIMEOUT_S", "LLM_TOKEN_BUDGET"],
+            "wire_api": self.config.wire_api,
+            "reasoning_effort": self.config.reasoning_effort,
+            "response_storage_disabled": self.config.disable_response_storage,
+            "env_keys": [
+                "LLM_PROVIDER",
+                "LLM_API_KEY",
+                "LLM_BASE_URL",
+                "LLM_MODEL",
+                "LLM_TIMEOUT_S",
+                "LLM_TOKEN_BUDGET",
+                "LLM_WIRE_API",
+                "LLM_REASONING_EFFORT",
+                "LLM_DISABLE_RESPONSE_STORAGE",
+            ],
             "security_note": "LLM_API_KEY 仅由后端读取，不会返回给前端。",
         }
 
@@ -146,6 +174,9 @@ class LLMGateway:
             "mode": "offline",
             "provider": "local-rules",
             "model": "local-rules",
+            "requested_model": self.config.model,
+            "response_model": "local-rules",
+            "system_fingerprint": None,
             "answer": answer,
             "evidence": evidence or [],
             "recommendations": recommendations or [],
@@ -201,14 +232,33 @@ class LLMGateway:
             prompt_text = "\n".join(item.get("content", "") for item in messages)
             prompt_tokens = estimate_tokens(prompt_text)
 
-        payload = {"model": self.config.model, "messages": messages, "temperature": temperature, "max_tokens": max_tokens}
+        use_responses_api = self.config.wire_api == "responses"
+        if use_responses_api:
+            payload = {
+                "model": self.config.model,
+                "input": messages,
+                "temperature": temperature,
+                "max_output_tokens": max_tokens,
+                "store": not self.config.disable_response_storage,
+            }
+            if self.config.reasoning_effort:
+                payload["reasoning"] = {"effort": self.config.reasoning_effort}
+            endpoint = f"{self.config.base_url}/responses"
+        else:
+            payload = {
+                "model": self.config.model,
+                "messages": messages,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+            }
+            endpoint = f"{self.config.base_url}/chat/completions"
         headers = {"Authorization": f"Bearer {self.config.api_key}", "Content-Type": "application/json"}
         data: dict[str, Any] | None = None
         last_error_type = "provider_error"
         for attempt in range(2):
             try:
                 with self.client_factory(timeout=self.config.timeout_s) as client:
-                    response = client.post(f"{self.config.base_url}/chat/completions", json=payload, headers=headers)
+                    response = client.post(endpoint, json=payload, headers=headers)
                     response.raise_for_status()
                     parsed = response.json()
                 if not isinstance(parsed, dict):
@@ -241,7 +291,17 @@ class LLMGateway:
                     )
 
         try:
-            answer = str(data["choices"][0]["message"]["content"]).strip() if data else ""
+            if use_responses_api:
+                answer = str((data or {}).get("output_text") or "").strip()
+                if not answer:
+                    output_parts = []
+                    for output_item in (data or {}).get("output") or []:
+                        for content_item in output_item.get("content") or []:
+                            if content_item.get("type") in {"output_text", "text"} and content_item.get("text"):
+                                output_parts.append(str(content_item["text"]))
+                    answer = "\n".join(output_parts).strip()
+            else:
+                answer = str(data["choices"][0]["message"]["content"]).strip() if data else ""
             if not answer:
                 raise ValueError("empty content")
         except (KeyError, IndexError, TypeError, ValueError):
@@ -260,20 +320,26 @@ class LLMGateway:
             )
 
         usage = data.get("usage") or {}
-        completion_tokens = usage.get("completion_tokens") or estimate_tokens(answer)
+        prompt_token_key = "input_tokens" if use_responses_api else "prompt_tokens"
+        completion_token_key = "output_tokens" if use_responses_api else "completion_tokens"
+        completion_tokens = usage.get(completion_token_key) or estimate_tokens(answer)
         total_tokens = usage.get("total_tokens") or prompt_tokens + completion_tokens
+        response_model = str((data or {}).get("model") or self.config.model)
         result = {
             **self._metadata(request_id, started),
             "mode": "online",
             "provider": self.config.provider,
-            "model": self.config.model,
+            "model": response_model,
+            "requested_model": self.config.model,
+            "response_model": response_model,
+            "system_fingerprint": (data or {}).get("system_fingerprint"),
             "answer": answer,
             "evidence": evidence or [],
             "recommendations": recommendations or [],
             "confidence": 0.72,
             "fallback_used": False,
             "token_usage": {
-                "prompt_tokens": usage.get("prompt_tokens", prompt_tokens),
+                "prompt_tokens": usage.get(prompt_token_key, prompt_tokens),
                 "completion_tokens": completion_tokens,
                 "total_tokens": total_tokens,
                 "estimated": not bool(usage),
