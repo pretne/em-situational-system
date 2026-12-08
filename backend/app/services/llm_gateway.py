@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -94,6 +95,20 @@ def _error_details(exc: Exception) -> tuple[str, bool]:
     if isinstance(exc, (ValueError, TypeError, KeyError, IndexError)):
         return "invalid_response", False
     return "provider_error", False
+
+
+def _provider_error_code(exc: Exception, api_key: str) -> str | None:
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return None
+    try:
+        payload = exc.response.json()
+    except ValueError:
+        return None
+    error = payload.get("error", payload) if isinstance(payload, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    if isinstance(code, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", code) and (not api_key or api_key not in code):
+        return code
+    return None
 
 
 class LLMGateway:
@@ -276,6 +291,7 @@ class LLMGateway:
                     retryable,
                 )
                 if not retryable or attempt == 1:
+                    code = _provider_error_code(exc, self.config.api_key)
                     return self.fallback_response(
                         fallback_answer,
                         evidence=evidence,
@@ -287,7 +303,7 @@ class LLMGateway:
                         feature_name=feature_name,
                         request_id=request_id,
                         started=started,
-                        **extra,
+                        **{**extra, **({"provider_error_code": code} if code else {})},
                     )
 
         try:
