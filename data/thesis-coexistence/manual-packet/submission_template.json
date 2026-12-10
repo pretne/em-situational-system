@@ -1,0 +1,77 @@
+{
+  "dataset_sha256": "b01f72d6a0ec7474bd2d09ca56a7e62529ca273b31f7115ad242028704b2f9af",
+  "submissions": [
+    {
+      "case_id": "formal-01",
+      "participant": "",
+      "elapsed_sec": null,
+      "draft": null
+    },
+    {
+      "case_id": "formal-02",
+      "participant": "",
+      "elapsed_sec": null,
+      "draft": null
+    },
+    {
+      "case_id": "formal-03",
+      "participant": "",
+      "elapsed_sec": null,
+      "draft": null
+    },
+    {
+      "case_id": "formal-04",
+      "participant": "",
+      "elapsed_sec": null,
+      "draft": null
+    },
+    {
+      "case_id": "formal-05",
+      "participant": "",
+      "elapsed_sec": null,
+      "draft": null
+    },
+    {
+      "case_id": "formal-06",
+      "participant": "",
+      "elapsed_sec": null,
+      "draft": null
+    },
+    {
+      "case_id": "formal-07",
+      "participant": "",
+      "elapsed_sec": null,
+      "draft": null
+    },
+    {
+      "case_id": "formal-08",
+      "participant": "",
+      "elapsed_sec": null,
+      "draft": null
+    },
+    {
+      "case_id": "formal-09",
+      "participant": "",
+      "elapsed_sec": null,
+      "draft": null
+    },
+    {
+      "case_id": "formal-10",
+      "participant": "",
+      "elapsed_sec": null,
+      "draft": null
+    },
+    {
+      "case_id": "formal-11",
+      "participant": "",
+      "elapsed_sec": null,
+      "draft": null
+    },
+    {
+      "case_id": "formal-12",
+      "participant": "",
+      "elapsed_sec": null,
+      "draft": null
+    }
+  ]
+}

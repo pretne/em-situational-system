@@ -1,0 +1,120 @@
+{
+  "$defs": {
+    "Channel": {
+      "additionalProperties": false,
+      "properties": {
+        "band": {
+          "enum": [
+            "lower",
+            "upper"
+          ],
+          "title": "Band",
+          "type": "string"
+        },
+        "center_mhz": {
+          "maximum": 12700,
+          "minimum": 11700,
+          "title": "Center Mhz",
+          "type": "number"
+        },
+        "bandwidth_mhz": {
+          "maximum": 250,
+          "minimum": 1,
+          "title": "Bandwidth Mhz",
+          "type": "number"
+        }
+      },
+      "required": [
+        "band",
+        "center_mhz",
+        "bandwidth_mhz"
+      ],
+      "title": "Channel",
+      "type": "object"
+    },
+    "CivilTransmitter": {
+      "additionalProperties": false,
+      "properties": {
+        "channel": {
+          "$ref": "#/$defs/Channel"
+        },
+        "power_dbm": {
+          "maximum": 50,
+          "minimum": 0,
+          "title": "Power Dbm",
+          "type": "number"
+        },
+        "shoulder_width_mhz": {
+          "maximum": 250,
+          "minimum": 0,
+          "title": "Shoulder Width Mhz",
+          "type": "number"
+        },
+        "shoulder_attenuation_db": {
+          "maximum": 100,
+          "minimum": 10,
+          "title": "Shoulder Attenuation Db",
+          "type": "number"
+        }
+      },
+      "required": [
+        "channel",
+        "power_dbm",
+        "shoulder_width_mhz",
+        "shoulder_attenuation_db"
+      ],
+      "title": "CivilTransmitter",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "desired": {
+      "$ref": "#/$defs/CivilTransmitter"
+    },
+    "other": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CivilTransmitter"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "receiver_latitude_deg": {
+      "maximum": 90,
+      "minimum": -90,
+      "title": "Receiver Latitude Deg",
+      "type": "number"
+    },
+    "receiver_longitude_deg": {
+      "maximum": 180,
+      "minimum": -180,
+      "title": "Receiver Longitude Deg",
+      "type": "number"
+    },
+    "step_sec": {
+      "maximum": 120,
+      "minimum": 1,
+      "title": "Step Sec",
+      "type": "integer"
+    },
+    "steps": {
+      "maximum": 30,
+      "minimum": 1,
+      "title": "Steps",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "desired",
+    "other",
+    "receiver_latitude_deg",
+    "receiver_longitude_deg",
+    "step_sec",
+    "steps"
+  ],
+  "title": "CoexistenceScenario",
+  "type": "object"
+}

@@ -1,0 +1,96 @@
+{
+  "dataset_sha256": "b01f72d6a0ec7474bd2d09ca56a7e62529ca273b31f7115ad242028704b2f9af",
+  "tasks": [
+    {
+      "case_id": "formal-01",
+      "request": "只开民用系统 A，以 11.850 GHz 的中心频率和 0.024 GHz 的带宽、24 dBm 的发射功率观察下行。选一处能看到卫星的合成站址，从历元开始每 10 秒取样，共 13 个点。",
+      "expected_case": "reference",
+      "fixed_parameters": {
+        "steps": 13
+      }
+    },
+    {
+      "case_id": "formal-02",
+      "request": "合成接收站固定在北纬 2 度、东经 4 度。B 保持关闭。观察 A 的 12375 MHz 下行，带宽 20000 kHz，发射功率 27 dBm。每 15 秒取样，取 9 个点，站址不能移动。",
+      "expected_case": "reference",
+      "fixed_parameters": {
+        "receiver_latitude_deg": 2,
+        "receiver_longitude_deg": 4
+      }
+    },
+    {
+      "case_id": "formal-03",
+      "request": "先做一组只有 A 的参考。A 频谱的主信道边缘为 12065 和 12095 MHz，发射功率 30 dBm。请自行选合适的站址、采样设置和发射谱参数。",
+      "expected_case": "reference",
+      "fixed_parameters": {}
+    },
+    {
+      "case_id": "formal-04",
+      "request": "模拟部分同频重叠。A 下行的主信道上下边缘分别为 12000 与 11960 MHz，B 的分别为 12005 与 11975 MHz。A 为 26 dBm，B 为 29 dBm。选可见站址，取 11 个样本，相隔 12 秒。",
+      "expected_case": "co_channel",
+      "fixed_parameters": {}
+    },
+    {
+      "case_id": "formal-05",
+      "request": "A、B 的中心频率同时设为 12.4 GHz，两个主信道的带宽相同，均为 70 MHz。A 用 28 dBm，B 用 23 dBm，两者关闭带外肩部。保持站点在赤道原点，每隔 17 秒记录一次，共记录 10 次。",
+      "expected_case": "co_channel",
+      "fixed_parameters": {
+        "other.power_dbm": 23
+      }
+    },
+    {
+      "case_id": "formal-06",
+      "request": "A 的主信道为 12000 MHz，宽 48 MHz，功率 32 dBm。B 中心比 A 高 21 MHz，带宽为 A 的一半，发射功率低 6 dB。两星地链路均使用低窗口，站址和采样由你选择。",
+      "expected_case": "co_channel",
+      "fixed_parameters": {}
+    },
+    {
+      "case_id": "formal-07",
+      "request": "看低窗口内的邻频泄漏。A 用 12005 MHz、50 MHz、30 dBm，B 用 12120 MHz、50 MHz、30 dBm。B 低侧和高侧各保留 75 MHz 肩部，功率谱密度较主信道低 35 dB。站点固定在原点附近的北纬 1 度、东经 2 度。",
+      "expected_case": "adjacent",
+      "fixed_parameters": {
+        "other.shoulder_width_mhz": 75.0,
+        "receiver_latitude_deg": 1,
+        "receiver_longitude_deg": 2
+      }
+    },
+    {
+      "case_id": "formal-08",
+      "request": "用高窗口做相邻但不重叠的下行。A 为 12.29 GHz、40000 kHz、25 dBm。B 为 12.345 GHz、30000 kHz、28 dBm。B 每边肩部 0.04 GHz，比主信道低 25 dB。取 14 个样本，间隔 8 秒，站址任选。",
+      "expected_case": "adjacent",
+      "fixed_parameters": {}
+    },
+    {
+      "case_id": "formal-09",
+      "request": "在低窗口，让 A、B 的主信道带宽均为 20 MHz，A 的中心 11920 MHz，B 比 A 高 35 MHz。目标是只在 A 通带内收到 B 的肩部泄漏。功率、肩部形状、站址与采样自主选择。",
+      "expected_case": "adjacent",
+      "fixed_parameters": {}
+    },
+    {
+      "case_id": "formal-10",
+      "request": "这次让高窗口的 A 接收来自低窗口 B 的带外泄漏。A 中心 12220 MHz，B 中心 12120 MHz，主信道均为 50 MHz，均为 30 dBm。B 每侧肩部宽 100 MHz，谱密度低 30 dB。采样 7 次，间隔 10 秒。站址可自行选择。",
+      "expected_case": "out_of_band",
+      "fixed_parameters": {
+        "desired.channel.band": "upper",
+        "other.channel.band": "lower"
+      }
+    },
+    {
+      "case_id": "formal-11",
+      "request": "A 维持 12.0 GHz、0.05 GHz 主信道宽度及 1 W 发射功率。B 使用另一窗口的 12200 MHz，40000 kHz 主信道宽度及 27 dBm，肩部每侧 180 MHz，谱密度每 MHz 较主信道低 32 dB。站址和采样自行选。",
+      "expected_case": "out_of_band",
+      "fixed_parameters": {}
+    },
+    {
+      "case_id": "formal-12",
+      "request": "A 的主信道边缘固定在 12020 和 12060 MHz。B 的主信道边缘固定在 12210 和 12270 MHz，每侧肩部宽 170 MHz，肩部衰减 28 dB。让低频接收通带内出现跨频段泄漏，发射功率和采样可以自行决定。",
+      "expected_case": "out_of_band",
+      "fixed_parameters": {
+        "desired.channel.center_mhz": 12040,
+        "desired.channel.bandwidth_mhz": 40,
+        "other.channel.center_mhz": 12240,
+        "other.channel.bandwidth_mhz": 60
+      }
+    }
+  ]
+}
