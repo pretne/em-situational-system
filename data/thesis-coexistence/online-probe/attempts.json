@@ -1,0 +1,131 @@
+[
+  {
+    "case_id": "formal-01",
+    "repeat": 1,
+    "prompt": "只开民用系统 A，以 11.850 GHz 的中心频率和 0.024 GHz 的带宽、24 dBm 的发射功率观察下行。选一处能看到卫星的合成站址，从历元开始每 10 秒取样，共 13 个点。",
+    "method": "llm_direct",
+    "expected_case": "reference",
+    "attempts": [
+      {
+        "generation_sec": 6.436547200020868,
+        "validation_sec": 0.0,
+        "simulation_sec": 0.0,
+        "model": "local-rules",
+        "mode": "offline",
+        "provider": "local-rules",
+        "request_id": "9dd5f25f70a94f7fa7c5aa7a513d623f",
+        "system_fingerprint": null,
+        "token_usage": {
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "total_tokens": 0,
+          "estimated": true
+        },
+        "draft": null,
+        "issues": [
+          {
+            "field": "model",
+            "code": "http_403",
+            "message": "未收到可用于本组实验的在线模型输出。"
+          }
+        ],
+        "case_met": false,
+        "schema_valid": false,
+        "executed": false
+      }
+    ],
+    "fixed_parameters": {
+      "steps": 13
+    },
+    "ready": false,
+    "draft": null,
+    "elapsed_sec": 6.43655820004642,
+    "sample_count": 0
+  },
+  {
+    "case_id": "formal-01",
+    "repeat": 1,
+    "prompt": "只开民用系统 A，以 11.850 GHz 的中心频率和 0.024 GHz 的带宽、24 dBm 的发射功率观察下行。选一处能看到卫星的合成站址，从历元开始每 10 秒取样，共 13 个点。",
+    "method": "llm_validated",
+    "expected_case": "reference",
+    "attempts": [
+      {
+        "generation_sec": 6.436547200020868,
+        "validation_sec": 0.0,
+        "simulation_sec": 0.0,
+        "model": "local-rules",
+        "mode": "offline",
+        "provider": "local-rules",
+        "request_id": "9dd5f25f70a94f7fa7c5aa7a513d623f",
+        "system_fingerprint": null,
+        "token_usage": {
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "total_tokens": 0,
+          "estimated": true
+        },
+        "draft": null,
+        "issues": [
+          {
+            "field": "model",
+            "code": "http_403",
+            "message": "未收到可用于本组实验的在线模型输出。"
+          }
+        ],
+        "case_met": false,
+        "schema_valid": false,
+        "executed": false
+      }
+    ],
+    "fixed_parameters": {
+      "steps": 13
+    },
+    "ready": false,
+    "draft": null,
+    "elapsed_sec": 6.436553200008348,
+    "sample_count": 0
+  },
+  {
+    "case_id": "formal-01",
+    "repeat": 1,
+    "prompt": "只开民用系统 A，以 11.850 GHz 的中心频率和 0.024 GHz 的带宽、24 dBm 的发射功率观察下行。选一处能看到卫星的合成站址，从历元开始每 10 秒取样，共 13 个点。",
+    "method": "llm_feedback",
+    "expected_case": "reference",
+    "attempts": [
+      {
+        "generation_sec": 6.436547200020868,
+        "validation_sec": 0.0,
+        "simulation_sec": 0.0,
+        "model": "local-rules",
+        "mode": "offline",
+        "provider": "local-rules",
+        "request_id": "9dd5f25f70a94f7fa7c5aa7a513d623f",
+        "system_fingerprint": null,
+        "token_usage": {
+          "prompt_tokens": 0,
+          "completion_tokens": 0,
+          "total_tokens": 0,
+          "estimated": true
+        },
+        "draft": null,
+        "issues": [
+          {
+            "field": "model",
+            "code": "http_403",
+            "message": "未收到可用于本组实验的在线模型输出。"
+          }
+        ],
+        "case_met": false,
+        "schema_valid": false,
+        "executed": false
+      }
+    ],
+    "fixed_parameters": {
+      "steps": 13
+    },
+    "ready": false,
+    "draft": null,
+    "elapsed_sec": 6.436550700047519,
+    "sample_count": 0
+  }
+]

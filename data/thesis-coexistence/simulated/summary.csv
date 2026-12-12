@@ -1,0 +1,5 @@
+﻿method,mode,n,first_schema_valid,final_schema_valid,first_case_met,case_met,executed,first_parameter_accuracy,parameter_accuracy,generation_sec,validation_sec,simulation_sec
+manual_reference,reviewed_reference,8,1,1,1,1,1,1.0,1.0,,,0.00505871250788914
+llm_direct,simulated,8,0,0,0,0,0,0.9186507936507937,0.9186507936507937,5.4087497119326144e-05,8.277500455733389e-05,0.0
+llm_validated,simulated,8,0,0,0,0,0,0.9186507936507937,0.9186507936507937,4.1000006604008377e-05,5.729999975301325e-05,0.0
+llm_feedback,simulated,8,0,1,0,1,1,0.9186507936507937,1,0.00018507498316466808,0.00015718749637017027,0.009027512511238456

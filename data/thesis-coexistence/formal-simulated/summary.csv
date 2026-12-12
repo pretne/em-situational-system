@@ -1,0 +1,5 @@
+﻿method,mode,n,first_model_responses,completed_model_runs,full_task_met_among_completed,first_schema_valid,final_schema_valid,first_case_met,case_met,first_full_task_met,full_task_met,executed,first_parameter_accuracy,parameter_accuracy,generation_sec,validation_sec,simulation_sec
+manual_reference,reviewed_reference,12,,,,1,1,1,1,1,1,1,1.0,1.0,,,0.005322616668612075
+llm_direct,simulated,24,24,24,0,0,0,0,0,0,0,0,0.9430555555555555,0.9430555555555555,6.135416576095547e-05,0.0001196208346906739,0.0
+llm_validated,simulated,24,24,24,0,0,0,0,0,0,0,0,0.9430555555555555,0.9430555555555555,6.135416576095547e-05,4.564999350501845e-05,0.0
+llm_feedback,simulated,24,24,24,0.8333333333333334,0,1,0,0.8333333333333334,0,0.8333333333333334,0.8333333333333334,0.9430555555555555,0.98125,0.00021606249598941454,0.00014188332230939218,0.00754741666848228

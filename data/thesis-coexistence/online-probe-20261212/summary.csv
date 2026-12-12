@@ -1,0 +1,5 @@
+﻿method,mode,n,first_model_responses,completed_model_runs,full_task_met_among_completed,first_schema_valid,final_schema_valid,first_case_met,case_met,first_full_task_met,full_task_met,executed,first_parameter_accuracy,parameter_accuracy,generation_sec,validation_sec,simulation_sec
+manual_reference,reviewed_reference,1,,,,1,1,1,1,1,1,1,1.0,1.0,,,0.004280900000594556
+llm_direct,online,1,0,0,,0,0,0,0,0,0,0,0.0,0.0,6.3861621000105515,0.0,0.0
+llm_validated,online,1,0,0,,0,0,0,0,0,0,0,0.0,0.0,6.3861621000105515,0.0,0.0
+llm_feedback,online,1,0,0,,0,0,0,0,0,0,0,0.0,0.0,6.3861621000105515,0.0,0.0

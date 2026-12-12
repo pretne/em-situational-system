@@ -1,0 +1,5 @@
+﻿case_id,category,repeat,method,participant,model,mode,first_mode,first_schema_valid,final_schema_valid,first_case_met,case_met,executed,first_full_task_met,full_task_met,attempts,first_parameter_accuracy,parameter_accuracy,generation_sec,validation_sec,simulation_sec,issue_codes
+formal-01,unit_conversion,1,manual_reference,,,reviewed_reference,reviewed_reference,True,True,True,True,True,True,True,1,1.0,1.0,,,0.004051700001582503,
+formal-01,unit_conversion,1,llm_direct,,local-rules,offline,offline,False,False,False,False,False,False,False,1,0.0,0.0,6.436547200020868,0.0,0.0,http_403
+formal-01,unit_conversion,1,llm_validated,,local-rules,offline,offline,False,False,False,False,False,False,False,1,0.0,0.0,6.436547200020868,0.0,0.0,http_403
+formal-01,unit_conversion,1,llm_feedback,,local-rules,offline,offline,False,False,False,False,False,False,False,1,0.0,0.0,6.436547200020868,0.0,0.0,http_403

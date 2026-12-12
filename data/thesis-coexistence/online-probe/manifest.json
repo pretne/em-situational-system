@@ -1,0 +1,17 @@
+{
+  "suite": "formal",
+  "mode": "online",
+  "repeats": 3,
+  "cases": 12,
+  "completed": false,
+  "blocked_by": "http_403",
+  "dataset_sha256": "b01f72d6a0ec7474bd2d09ca56a7e62529ca273b31f7115ad242028704b2f9af",
+  "instructions_sha256": "cc73d5894d44b80ab3331b771b45eabf26db528af66cfc758b3e0b21b93dcb1d",
+  "requested_model": "gpt-5.5",
+  "temperature": 0,
+  "max_output_tokens": 2500,
+  "max_attempts": 3,
+  "paired_initial_response": true,
+  "numeric_absolute_tolerance": 1e-06,
+  "measured_manual_submissions": 0
+}
