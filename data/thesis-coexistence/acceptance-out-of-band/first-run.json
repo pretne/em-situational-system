@@ -1,0 +1,703 @@
+{
+  "scenario": {
+    "desired": {
+      "channel": {
+        "band": "lower",
+        "center_mhz": 12000,
+        "bandwidth_mhz": 50
+      },
+      "power_dbm": 30,
+      "shoulder_width_mhz": 0,
+      "shoulder_attenuation_db": 30
+    },
+    "other": {
+      "channel": {
+        "band": "upper",
+        "center_mhz": 12220,
+        "bandwidth_mhz": 50
+      },
+      "power_dbm": 30,
+      "shoulder_width_mhz": 200,
+      "shoulder_attenuation_db": 30
+    },
+    "receiver_latitude_deg": 0,
+    "receiver_longitude_deg": 0,
+    "step_sec": 20,
+    "steps": 15
+  },
+  "main_overlap_mhz": 0,
+  "receive_passband_mhz": [
+    11975,
+    12025
+  ],
+  "samples": [
+    {
+      "timestamp": "2026-06-15T12:00:00+00:00",
+      "elapsed_sec": 0,
+      "link_id": "system_a_rx_a",
+      "signal_visible": true,
+      "other_visible": true,
+      "interference_dbm": -115.47309281725862,
+      "noise_dbm": -93.01029995663981,
+      "sinr_db": 12.146737244939686,
+      "contributions": [
+        {
+          "source": "system_b",
+          "receiver": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "component": "out_of_band",
+          "low_mhz": 11995,
+          "high_mhz": 12025,
+          "power_mw": 2.8358987309846228e-12
+        }
+      ],
+      "spectrum": [
+        {
+          "source": "system_a",
+          "low_mhz": 11975,
+          "high_mhz": 12025,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -97.82870004336019
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 11995,
+          "high_mhz": 12195,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -130.24430536445524
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12195,
+          "high_mhz": 12245,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -100.37730536445525
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12245,
+          "high_mhz": 12445,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -130.51130536445524
+        }
+      ]
+    },
+    {
+      "timestamp": "2026-06-15T12:00:20+00:00",
+      "elapsed_sec": 20,
+      "link_id": "system_a_rx_a",
+      "signal_visible": true,
+      "other_visible": true,
+      "interference_dbm": -116.20309281725864,
+      "noise_dbm": -93.01029995663981,
+      "sinr_db": 11.825528543653547,
+      "contributions": [
+        {
+          "source": "system_b",
+          "receiver": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "component": "out_of_band",
+          "low_mhz": 11995,
+          "high_mhz": 12025,
+          "power_mw": 2.397125204318212e-12
+        }
+      ],
+      "spectrum": [
+        {
+          "source": "system_a",
+          "low_mhz": 11975,
+          "high_mhz": 12025,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -98.15370004336017
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 11995,
+          "high_mhz": 12195,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -130.97430536445526
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12195,
+          "high_mhz": 12245,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -101.11030536445527
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12245,
+          "high_mhz": 12445,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -131.2473053644553
+        }
+      ]
+    },
+    {
+      "timestamp": "2026-06-15T12:00:40+00:00",
+      "elapsed_sec": 40,
+      "link_id": "system_a_rx_a",
+      "signal_visible": true,
+      "other_visible": true,
+      "interference_dbm": -117.18309281725864,
+      "noise_dbm": -93.01029995663981,
+      "sinr_db": 10.9537164798394,
+      "contributions": [
+        {
+          "source": "system_b",
+          "receiver": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "component": "out_of_band",
+          "low_mhz": 11995,
+          "high_mhz": 12025,
+          "power_mw": 1.9128931777620927e-12
+        }
+      ],
+      "spectrum": [
+        {
+          "source": "system_a",
+          "low_mhz": 11975,
+          "high_mhz": 12025,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -99.02970004336018
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 11995,
+          "high_mhz": 12195,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -131.95430536445525
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12195,
+          "high_mhz": 12245,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -102.09630536445528
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12245,
+          "high_mhz": 12445,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -132.23730536445527
+        }
+      ]
+    },
+    {
+      "timestamp": "2026-06-15T12:01:00+00:00",
+      "elapsed_sec": 60,
+      "link_id": "system_a_rx_a",
+      "signal_visible": true,
+      "other_visible": true,
+      "interference_dbm": -118.30609281725863,
+      "noise_dbm": -93.01029995663981,
+      "sinr_db": 9.741489507830664,
+      "contributions": [
+        {
+          "source": "system_b",
+          "receiver": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "component": "out_of_band",
+          "low_mhz": 11995,
+          "high_mhz": 12025,
+          "power_mw": 1.4770347678671856e-12
+        }
+      ],
+      "spectrum": [
+        {
+          "source": "system_a",
+          "low_mhz": 11975,
+          "high_mhz": 12025,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -100.24570004336019
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 11995,
+          "high_mhz": 12195,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -133.07730536445524
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12195,
+          "high_mhz": 12245,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -103.22430536445525
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12245,
+          "high_mhz": 12445,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -133.36930536445524
+        }
+      ]
+    },
+    {
+      "timestamp": "2026-06-15T12:01:20+00:00",
+      "elapsed_sec": 80,
+      "link_id": "system_a_rx_a",
+      "signal_visible": true,
+      "other_visible": true,
+      "interference_dbm": -119.49109281725865,
+      "noise_dbm": -93.01029995663981,
+      "sinr_db": 8.373545183016844,
+      "contributions": [
+        {
+          "source": "system_b",
+          "receiver": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "component": "out_of_band",
+          "low_mhz": 11995,
+          "high_mhz": 12025,
+          "power_mw": 1.124322024686314e-12
+        }
+      ],
+      "spectrum": [
+        {
+          "source": "system_a",
+          "low_mhz": 11975,
+          "high_mhz": 12025,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -101.6167000433602
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 11995,
+          "high_mhz": 12195,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -134.26230536445527
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12195,
+          "high_mhz": 12245,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -104.41630536445527
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12245,
+          "high_mhz": 12445,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -134.56830536445526
+        }
+      ]
+    },
+    {
+      "timestamp": "2026-06-15T12:01:40+00:00",
+      "elapsed_sec": 100,
+      "link_id": "system_a_rx_a",
+      "signal_visible": true,
+      "other_visible": true,
+      "interference_dbm": -120.69709281725862,
+      "noise_dbm": -93.01029995663981,
+      "sinr_db": 6.964908408743412,
+      "contributions": [
+        {
+          "source": "system_b",
+          "receiver": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "component": "out_of_band",
+          "low_mhz": 11995,
+          "high_mhz": 12025,
+          "power_mw": 8.517079837793718e-13
+        }
+      ],
+      "spectrum": [
+        {
+          "source": "system_a",
+          "low_mhz": 11975,
+          "high_mhz": 12025,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -103.0277000433602
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 11995,
+          "high_mhz": 12195,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -135.46830536445523
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12195,
+          "high_mhz": 12245,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -105.62830536445529
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12245,
+          "high_mhz": 12445,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -135.78630536445527
+        }
+      ]
+    },
+    {
+      "timestamp": "2026-06-15T12:02:00+00:00",
+      "elapsed_sec": 120,
+      "link_id": "system_a_rx_a",
+      "signal_visible": true,
+      "other_visible": true,
+      "interference_dbm": -121.89709281725865,
+      "noise_dbm": -93.01029995663981,
+      "sinr_db": 5.568691742547628,
+      "contributions": [
+        {
+          "source": "system_b",
+          "receiver": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "component": "out_of_band",
+          "low_mhz": 11995,
+          "high_mhz": 12025,
+          "power_mw": 6.460865769683472e-13
+        }
+      ],
+      "spectrum": [
+        {
+          "source": "system_a",
+          "low_mhz": 11975,
+          "high_mhz": 12025,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -104.4257000433602
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 11995,
+          "high_mhz": 12195,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -136.66830536445528
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12195,
+          "high_mhz": 12245,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -106.83530536445528
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12245,
+          "high_mhz": 12445,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -137.0033053644553
+        }
+      ]
+    },
+    {
+      "timestamp": "2026-06-15T12:02:20+00:00",
+      "elapsed_sec": 140,
+      "link_id": "system_a_rx_a",
+      "signal_visible": true,
+      "other_visible": true,
+      "interference_dbm": -123.08709281725865,
+      "noise_dbm": -93.01029995663981,
+      "sinr_db": 4.207035224381428,
+      "contributions": [
+        {
+          "source": "system_b",
+          "receiver": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "component": "out_of_band",
+          "low_mhz": 11995,
+          "high_mhz": 12025,
+          "power_mw": 4.912366016473699e-13
+        }
+      ],
+      "spectrum": [
+        {
+          "source": "system_a",
+          "low_mhz": 11975,
+          "high_mhz": 12025,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -105.7887000433602
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 11995,
+          "high_mhz": 12195,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -137.85830536445528
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12195,
+          "high_mhz": 12245,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -108.03230536445527
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12245,
+          "high_mhz": 12445,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -138.20830536445524
+        }
+      ]
+    },
+    {
+      "timestamp": "2026-06-15T12:02:40+00:00",
+      "elapsed_sec": 160,
+      "link_id": "system_a_rx_a",
+      "signal_visible": true,
+      "other_visible": true,
+      "interference_dbm": -124.31709281725861,
+      "noise_dbm": -93.01029995663981,
+      "sinr_db": 2.88508670784816,
+      "contributions": [
+        {
+          "source": "system_b",
+          "receiver": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "component": "out_of_band",
+          "low_mhz": 11995,
+          "high_mhz": 12025,
+          "power_mw": 3.70075826960692e-13
+        }
+      ],
+      "spectrum": [
+        {
+          "source": "system_a",
+          "low_mhz": 11975,
+          "high_mhz": 12025,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -107.1117000433602
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 11995,
+          "high_mhz": 12195,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -139.08830536445524
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12195,
+          "high_mhz": 12245,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -109.27330536445525
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12245,
+          "high_mhz": 12445,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -139.45730536445527
+        }
+      ]
+    },
+    {
+      "timestamp": "2026-06-15T12:03:00+00:00",
+      "elapsed_sec": 180,
+      "link_id": "system_a_rx_a",
+      "signal_visible": true,
+      "other_visible": true,
+      "interference_dbm": -125.58009281725862,
+      "noise_dbm": -93.01029995663981,
+      "sinr_db": 1.525897337741668,
+      "contributions": [
+        {
+          "source": "system_b",
+          "receiver": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "component": "out_of_band",
+          "low_mhz": 11995,
+          "high_mhz": 12025,
+          "power_mw": 2.766882511067274e-13
+        }
+      ],
+      "spectrum": [
+        {
+          "source": "system_a",
+          "low_mhz": 11975,
+          "high_mhz": 12025,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -108.47170004336019
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 11995,
+          "high_mhz": 12195,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -140.35130536445524
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12195,
+          "high_mhz": 12245,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -110.54430536445525
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12245,
+          "high_mhz": 12445,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -140.74030536445525
+        }
+      ]
+    },
+    {
+      "timestamp": "2026-06-15T12:03:20+00:00",
+      "elapsed_sec": 200,
+      "link_id": "system_a_rx_a",
+      "signal_visible": true,
+      "other_visible": true,
+      "interference_dbm": -126.83509281725863,
+      "noise_dbm": -93.01029995663981,
+      "sinr_db": 0.15750019482167943,
+      "contributions": [
+        {
+          "source": "system_b",
+          "receiver": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "component": "out_of_band",
+          "low_mhz": 11995,
+          "high_mhz": 12025,
+          "power_mw": 2.0724817661043726e-13
+        }
+      ],
+      "spectrum": [
+        {
+          "source": "system_a",
+          "low_mhz": 11975,
+          "high_mhz": 12025,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -109.84070004336019
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 11995,
+          "high_mhz": 12195,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -141.60630536445527
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12195,
+          "high_mhz": 12245,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -111.81230536445527
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12245,
+          "high_mhz": 12445,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -142.01730536445527
+        }
+      ]
+    },
+    {
+      "timestamp": "2026-06-15T12:03:40+00:00",
+      "elapsed_sec": 220,
+      "link_id": "system_a_rx_a",
+      "signal_visible": true,
+      "other_visible": true,
+      "interference_dbm": -128.09809281725865,
+      "noise_dbm": -93.01029995663981,
+      "sinr_db": -1.1910457107873356,
+      "contributions": [
+        {
+          "source": "system_b",
+          "receiver": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "component": "out_of_band",
+          "low_mhz": 11995,
+          "high_mhz": 12025,
+          "power_mw": 1.5494969234370129e-13
+        }
+      ],
+      "spectrum": [
+        {
+          "source": "system_a",
+          "low_mhz": 11975,
+          "high_mhz": 12025,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -111.18970004336018
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 11995,
+          "high_mhz": 12195,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -142.86930536445527
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12195,
+          "high_mhz": 12245,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -113.08830536445525
+        },
+        {
+          "source": "system_b",
+          "low_mhz": 12245,
+          "high_mhz": 12445,
+          "component": "out_of_band",
+          "psd_dbm_per_mhz": -143.30530536445525
+        }
+      ]
+    },
+    {
+      "timestamp": "2026-06-15T12:04:00+00:00",
+      "elapsed_sec": 240,
+      "link_id": "system_a_rx_a",
+      "signal_visible": true,
+      "other_visible": false,
+      "interference_dbm": null,
+      "noise_dbm": -93.01029995663981,
+      "sinr_db": -2.5427000433601847,
+      "contributions": [],
+      "spectrum": [
+        {
+          "source": "system_a",
+          "low_mhz": 11975,
+          "high_mhz": 12025,
+          "component": "in_band",
+          "psd_dbm_per_mhz": -112.54270004336018
+        }
+      ]
+    },
+    {
+      "timestamp": "2026-06-15T12:04:20+00:00",
+      "elapsed_sec": 260,
+      "link_id": "system_a_rx_a",
+      "signal_visible": false,
+      "other_visible": false,
+      "interference_dbm": null,
+      "noise_dbm": -93.01029995663981,
+      "sinr_db": null,
+      "contributions": [],
+      "spectrum": []
+    },
+    {
+      "timestamp": "2026-06-15T12:04:40+00:00",
+      "elapsed_sec": 280,
+      "link_id": "system_a_rx_a",
+      "signal_visible": false,
+      "other_visible": false,
+      "interference_dbm": null,
+      "noise_dbm": -93.01029995663981,
+      "sinr_db": null,
+      "contributions": [],
+      "spectrum": []
+    }
+  ]
+}
