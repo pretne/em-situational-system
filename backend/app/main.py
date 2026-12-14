@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 
 from app.api.coexistence import router as coexistence_router
+from app.api.coexistence import v2_router as multiband_router
 from app.api.routes import compat_router, router
 from app.config import settings
 from app.db import RedisStateStore, init_database
@@ -32,6 +33,7 @@ app.add_middleware(
 app.include_router(router)
 app.include_router(compat_router)
 app.include_router(coexistence_router)
+app.include_router(multiband_router)
 
 static_dir = settings.static_dir
 if static_dir.exists():
