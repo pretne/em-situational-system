@@ -4,7 +4,9 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from app.models.multiband import MultiBandScenario, MultiBandSnapshot
 
 
 class LinkType(str, Enum):
@@ -109,6 +111,13 @@ class ScenarioConfig(BaseModel):
     jammers: list[JammerModel]
     sparse_observation_rate: float = 0.25
     external_sources: dict[str, Any] = Field(default_factory=dict)
+    civil_coexistence: MultiBandScenario | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @model_validator(mode="after")
+    def validate_civil_mode(self):
+        if self.civil_coexistence is not None and (self.jammers or self.external_sources.get("link_observations")):
+            raise ValueError("Civil coexistence requires an isolated scenario without other interference or link overrides")
+        return self
 
 
 class Position3D(BaseModel):
@@ -165,6 +174,7 @@ class SituationalSnapshot(BaseModel):
     timestamp: datetime
     scenario_id: str
     links: list[LinkState]
+    multiband: dict[str, MultiBandSnapshot] | None = Field(default=None, exclude_if=lambda v: v is None)
     spectrum_grid: SpectrumGrid | None = None
     jammers: list[dict[str, Any]] = Field(default_factory=list)
     explanation: str = ""

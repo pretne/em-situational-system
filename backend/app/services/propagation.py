@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from app.models.multiband import MultiBandSnapshot
 from app.models.schemas import LinkConfigModel, LinkState, LinkType, RiskLevel
 from app.services.jammer import JammerEngine
 from app.services.orbit import OrbitEngine, _ecef_from_latlon
@@ -220,7 +221,19 @@ class PropagationEngine:
         self.orbit = orbit
         self.jammer_engine = jammer_engine
 
-    def compute_link_state(self, link: LinkConfigModel, when, source_pos: dict | None = None, target_pos: dict | None = None) -> LinkState:
+    def compute_link_state(self, link: LinkConfigModel, when, source_pos: dict | None = None,
+                           target_pos: dict | None = None, *, civil: MultiBandSnapshot | None = None) -> LinkState:
+        if civil is not None:
+            if (link.link_type != LinkType.SGL or civil.link_id != link.id
+                    or civil.station_id != link.target_id or civil.timestamp != when):
+                raise ValueError("civil budget does not match the link or time step")
+            if civil.status != "valid":
+                return LinkState(
+                    link_id=link.id, link_type=link.link_type, source_id=link.source_id,
+                    target_id=link.target_id, visible=False, center_freq_hz=link.center_freq_hz,
+                    bandwidth_hz=link.bandwidth_hz, confidence=0,
+                    link_budget={"model": "civil_multiband", "status": civil.status},
+                )
         if source_pos is None:
             source_pos = self.orbit.propagate(link.source_id, when)
         if link.link_type == LinkType.SGL:
@@ -249,24 +262,36 @@ class PropagationEngine:
         loss = total_propagation_loss(dist_m, link.center_freq_hz, elevation, link.link_type)
         tx_gain = 34.0 if link.link_type == LinkType.ISL else 36.0
         rx_gain = 30.0 if link.link_type == LinkType.ISL else 24.0
-        rx_power = link.tx_power_dbm + tx_gain + rx_gain - loss["total_loss_db"]
-
-        import numpy as np
-        rx_ecef = np.array(target_pos["ecef_m"])
-        if hasattr(self.jammer_engine, "total_interference_details"):
-            intf_dbm, active_jammers = self.jammer_engine.total_interference_details(rx_ecef, link.center_freq_hz, link.bandwidth_hz, when)
+        if civil is not None:
+            # Already propagated and filtered. Only use the centre-frequency loss as metadata.
+            if not civil.signal_mw or civil.interference_mw is None or civil.sinr_db is None:
+                raise ValueError("incomplete civil budget")
+            rx_power = 10 * math.log10(civil.signal_mw)
+            noise_dbm = 10 * math.log10(civil.noise_mw)
+            intf_mw = civil.interference_mw
+            intf_dbm = civil.interference_dbm if civil.interference_dbm is not None else -999.0
+            sinr_db = civil.sinr_db
+            service_degradation = 0.0
+            active_jammers, overlaps = [], []
         else:
-            intf_dbm, jammer_ids = self.jammer_engine.total_interference_dbm(rx_ecef, link.center_freq_hz, link.bandwidth_hz, when)
-            active_jammers = [{"id": item, "overlap": 1.0} for item in jammer_ids]
-        overlaps = [float(item.get("overlap", 0.0)) for item in active_jammers]
+            rx_power = link.tx_power_dbm + tx_gain + rx_gain - loss["total_loss_db"]
 
-        noise_dbm = BOLTZMANN_NOISE_DBM_HZ + 10.0 * math.log10(max(link.bandwidth_hz, 1.0)) + DEFAULT_NOISE_FIGURE_DB
-        signal_mw = dbm_to_mw(rx_power)
-        noise_mw = dbm_to_mw(noise_dbm)
-        intf_mw = dbm_to_mw(intf_dbm) if intf_dbm > -250 else 0.0
-        denominator_dbm = mw_to_dbm(noise_mw + intf_mw)
-        service_degradation = sum(float(item.get("service_degradation_db", 0.0)) for item in active_jammers[:6])
-        sinr_db = rx_power - denominator_dbm - service_degradation
+            import numpy as np
+            rx_ecef = np.array(target_pos["ecef_m"])
+            if hasattr(self.jammer_engine, "total_interference_details"):
+                intf_dbm, active_jammers = self.jammer_engine.total_interference_details(rx_ecef, link.center_freq_hz, link.bandwidth_hz, when)
+            else:
+                intf_dbm, jammer_ids = self.jammer_engine.total_interference_dbm(rx_ecef, link.center_freq_hz, link.bandwidth_hz, when)
+                active_jammers = [{"id": item, "overlap": 1.0} for item in jammer_ids]
+            overlaps = [float(item.get("overlap", 0.0)) for item in active_jammers]
+
+            noise_dbm = BOLTZMANN_NOISE_DBM_HZ + 10.0 * math.log10(max(link.bandwidth_hz, 1.0)) + DEFAULT_NOISE_FIGURE_DB
+            signal_mw = dbm_to_mw(rx_power)
+            noise_mw = dbm_to_mw(noise_dbm)
+            intf_mw = dbm_to_mw(intf_dbm) if intf_dbm > -250 else 0.0
+            denominator_dbm = mw_to_dbm(noise_mw + intf_mw)
+            service_degradation = sum(float(item.get("service_degradation_db", 0.0)) for item in active_jammers[:6])
+            sinr_db = rx_power - denominator_dbm - service_degradation
         snr_db = rx_power - noise_dbm
         inr_db = intf_dbm - noise_dbm if intf_mw > 0 else -120.0
         ber = ber_from_sinr(sinr_db, link.modulation)
@@ -292,6 +317,12 @@ class PropagationEngine:
             "noise_power_dbm": round(noise_dbm, 2),
             "interference_power_dbm": round(intf_dbm, 2),
         }
+
+        if civil is not None:
+            budget.update(model="civil_multiband", status=civil.status,
+                          desired_emission_id=civil.desired_emission_id,
+                          equivalent_bandwidth_hz=civil.equivalent_bandwidth_hz,
+                          interference_mw=civil.interference_mw)
 
         return LinkState(
             link_id=link.id,

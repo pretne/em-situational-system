@@ -118,10 +118,8 @@ class SimulationManager:
         data["jammers"] = jammers if mode == "replace" else list(data.get("jammers", [])) + jammers
         return [info]
 
-    def _load_real_observations(self, scenario_dir: Path) -> tuple[RealObservationRepository, list[DataSourceInfo]]:
-        if not self.scenario:
-            return RealObservationRepository(), []
-        external_sources = self.scenario.external_sources or {}
+    def _load_real_observations(self, scenario_dir: Path, scenario: ScenarioConfig) -> tuple[RealObservationRepository, list[DataSourceInfo]]:
+        external_sources = scenario.external_sources or {}
         tolerance_sec = external_sources.get("tolerance_sec", 300.0)
         infos: list[DataSourceInfo] = []
         spectrum_records = []
@@ -145,19 +143,27 @@ class SimulationManager:
         pre_sources = self._merge_external_jammers(data, path.parent)
         if isinstance(data.get("epoch"), str):
             data["epoch"] = datetime.fromisoformat(data["epoch"].replace("Z", "+00:00"))
-        self.scenario = ScenarioConfig(**data)
-        constellation = self.scenario.constellation
-        epoch = self.scenario.epoch
+        scenario = ScenarioConfig(**data)
+        constellation = scenario.constellation
+        epoch = scenario.epoch
         if epoch.tzinfo is None:
             epoch = epoch.replace(tzinfo=timezone.utc)
-        self.satellites, self.data_sources = self._build_satellites_from_constellation(constellation, epoch, path.parent)
-        self.data_sources = pre_sources + self.data_sources
-        self.real_observations, observation_sources = self._load_real_observations(path.parent)
-        self.data_sources.extend(observation_sources)
-        self.orbit = OrbitEngine(self.satellites, self.scenario.ground_stations, altitude_km=constellation.get("altitude_km", 550), inclination_deg=constellation.get("inclination_deg", 53), epoch=epoch)
-        self.jammer_engine = JammerEngine(self.scenario.jammers)
-        self.propagation = PropagationEngine(self.orbit, self.jammer_engine)
-        self.situational = SituationalEngine(self.orbit, self.propagation, self.scenario, self.real_observations)
+        satellites, sources = self._build_satellites_from_constellation(constellation, epoch, path.parent)
+        observations, observation_sources = self._load_real_observations(path.parent, scenario)
+        orbit = OrbitEngine(satellites, scenario.ground_stations, altitude_km=constellation.get("altitude_km", 550),
+                            inclination_deg=constellation.get("inclination_deg", 53), epoch=epoch)
+        jammer_engine = JammerEngine(scenario.jammers)
+        propagation = PropagationEngine(orbit, jammer_engine)
+        # Finish validating carrier references before replacing the active simulation.
+        situational = SituationalEngine(orbit, propagation, scenario, observations)
+        self.scenario = scenario
+        self.satellites = satellites
+        self.data_sources = pre_sources + sources + observation_sources
+        self.real_observations = observations
+        self.orbit = orbit
+        self.jammer_engine = jammer_engine
+        self.propagation = propagation
+        self.situational = situational
         self.completion = CompletionEngine()
         self.prediction = PredictionEngine(self.orbit, self.propagation, self.scenario)
         self.risk = RiskEngine(self.scenario)
@@ -236,6 +242,9 @@ class SimulationManager:
             filtered.append(link)
         scoped = snap.model_copy(deep=True)
         scoped.links = filtered
+        if scoped.multiband is not None:
+            retained = {link.link_id for link in filtered}
+            scoped.multiband = {k: v for k, v in scoped.multiband.items() if k in retained}
         scoped.kpi = {**scoped.kpi, "analysis_scope_applied": True, "analysis_scope": scope}
         return scoped
 
@@ -493,6 +502,7 @@ class SimulationManager:
             "timestamp": snap.timestamp.isoformat(),
             "scenario_id": snap.scenario_id,
             "summary": snap.kpi,
+            **snap.model_dump(mode="json", include={"multiband"}),
             "affected_links": [{
                 "link_id": link.link_id,
                 "link_type": link.link_type.value,
@@ -718,6 +728,7 @@ class SimulationManager:
             items.append({
                 "offset_sec": offset,
                 "timestamp": snap.timestamp.isoformat(),
+                **snap.model_dump(mode="json", include={"multiband"}),
                 "kpi": snap.kpi,
                 "risk": {"severe_risk_links": snap.kpi.get("severe_risk_links", 0), "spectrum_conflicts": snap.kpi.get("spectrum_conflicts", 0)},
                 "top_conflicts": snap.spectrum_resources.get("conflict_bins", [])[:5],
@@ -856,8 +867,15 @@ class SimulationManager:
                         "source_label": label,
                         "name": scenario.name,
                         "scenario_id": scenario.scenario_id,
-                        "satellite_count": int(constellation.get("planes", 0)) * int(constellation.get("sats_per_plane", 0)),
+                        "satellite_count": (len(constellation.get("records") or constellation.get("orbital_elements")
+                                                or constellation.get("custom_orbits") or [])
+                                            if constellation.get("type") == "orbital_elements" else
+                                            int(constellation.get("planes", 0)) * int(constellation.get("sats_per_plane", 0))),
                         "ground_station_count": len(scenario.ground_stations),
+                        **({
+                            "civil_carrier_count": len(scenario.civil_coexistence.emissions),
+                            "civil_band_count": len({s.channel.band.band_id for s in scenario.civil_coexistence.emissions}),
+                        } if scenario.civil_coexistence else {}),
                         "jammer_count": len(scenario.jammers),
                         "origin_label": provenance.get("label") or label,
                         "request_text": provenance.get("request_text") or "",

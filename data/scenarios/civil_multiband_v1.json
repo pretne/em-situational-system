@@ -1,0 +1,148 @@
+{
+  "scenario_id": "civil_multiband_v1",
+  "name": "民用低轨频谱共存 · 三星双频段",
+  "epoch": "2026-06-15T12:00:00Z",
+  "time_step_sec": 20,
+  "simulation_duration_sec": 280,
+  "constellation": {
+    "type": "orbital_elements",
+    "records": [
+      {
+        "id": "system_a",
+        "altitude_km": 550,
+        "inclination_deg": 53
+      },
+      {
+        "id": "system_b",
+        "altitude_km": 600,
+        "inclination_deg": 55,
+        "raan_deg": 3
+      },
+      {
+        "id": "system_c",
+        "altitude_km": 580,
+        "inclination_deg": 54,
+        "raan_deg": 1
+      }
+    ]
+  },
+  "ground_stations": [
+    {
+      "id": "rx_a",
+      "name": "合成接收站 A",
+      "latitude": 0.0,
+      "longitude": 0.0,
+      "altitude_m": 0.0,
+      "antenna_gain_dbi": 30.0,
+      "visible_elevation_deg": 10.0
+    }
+  ],
+  "default_links": {},
+  "jammers": [],
+  "sparse_observation_rate": 0.25,
+  "external_sources": {},
+  "civil_coexistence": {
+    "emissions": [
+      {
+        "emission_id": "system_a",
+        "system_id": "system_a",
+        "satellite_id": "system_a",
+        "channel": {
+          "center_hz": 12000000000.0,
+          "bandwidth_hz": 50000000.0,
+          "channel_id": "system_a_channel",
+          "band": {
+            "band_id": "lower",
+            "low_hz": 11700000000.0,
+            "high_hz": 12150000000.0
+          }
+        },
+        "total_power_dbm": 30.0,
+        "shape": "legacy_shoulders",
+        "segments": [],
+        "shoulder_width_hz": 0.0,
+        "shoulder_attenuation_db": 30.0,
+        "provenance": {
+          "kind": "synthetic",
+          "source": "synthetic bench",
+          "version": "1",
+          "reference_bandwidth_hz": 1.0
+        }
+      },
+      {
+        "emission_id": "system_b",
+        "system_id": "system_b",
+        "satellite_id": "system_b",
+        "channel": {
+          "center_hz": 12220000000.0,
+          "bandwidth_hz": 50000000.0,
+          "channel_id": "system_b_channel",
+          "band": {
+            "band_id": "upper",
+            "low_hz": 12150000000.0,
+            "high_hz": 12700000000.0
+          }
+        },
+        "total_power_dbm": 30.0,
+        "shape": "legacy_shoulders",
+        "segments": [],
+        "shoulder_width_hz": 200000000.0,
+        "shoulder_attenuation_db": 30.0,
+        "provenance": {
+          "kind": "synthetic",
+          "source": "synthetic bench",
+          "version": "1",
+          "reference_bandwidth_hz": 1.0
+        }
+      },
+      {
+        "emission_id": "system_c",
+        "system_id": "system_c",
+        "satellite_id": "system_c",
+        "channel": {
+          "center_hz": 12120000000.0,
+          "bandwidth_hz": 50000000.0,
+          "channel_id": "system_c_channel",
+          "band": {
+            "band_id": "lower",
+            "low_hz": 11700000000.0,
+            "high_hz": 12150000000.0
+          }
+        },
+        "total_power_dbm": 30.0,
+        "shape": "legacy_shoulders",
+        "segments": [],
+        "shoulder_width_hz": 75000000.0,
+        "shoulder_attenuation_db": 30.0,
+        "provenance": {
+          "kind": "synthetic",
+          "source": "synthetic bench",
+          "version": "1",
+          "reference_bandwidth_hz": 1.0
+        }
+      }
+    ],
+    "receivers": [
+      {
+        "center_hz": 12000000000.0,
+        "bandwidth_hz": 50000000.0,
+        "receiver_id": "rx_a",
+        "station_id": "rx_a",
+        "noise_figure_db": 4.0,
+        "provenance": {
+          "kind": "synthetic",
+          "source": "synthetic bench",
+          "version": "1",
+          "reference_bandwidth_hz": 1.0
+        }
+      }
+    ],
+    "tasks": [
+      {
+        "link_id": "system_a_rx_a",
+        "receiver_id": "rx_a",
+        "desired_emission_id": "system_a"
+      }
+    ]
+  }
+}

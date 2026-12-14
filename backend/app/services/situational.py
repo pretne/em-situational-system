@@ -7,13 +7,17 @@ from datetime import datetime
 
 import numpy as np
 
+from app.models.multiband import MultiBandSnapshot
 from app.models.schemas import (
+    LinkConfigModel,
     LinkState,
+    LinkType,
     RiskLevel,
     ScenarioConfig,
     SpectrumGrid,
     SituationalSnapshot,
 )
+from app.services.multiband import MultiBandEngine
 from app.services.orbit import OrbitEngine
 from app.services.propagation import PropagationEngine
 from app.services.real_data import RealObservationRepository
@@ -37,15 +41,39 @@ class SituationalEngine:
         self.propagation = propagation
         self.scenario = scenario
         self.real_observations = real_observations or RealObservationRepository()
+        self.civil = None
+        self.civil_links = {}
+        self.civil_pairs = set()
+        if scenario.civil_coexistence is not None:
+            config = scenario.civil_coexistence
+            config.validate_entities([sat.id for sat in orbit.satellites], [s.id for s in scenario.ground_stations])
+            self.civil = MultiBandEngine(config)
+            for task in config.tasks:
+                source = self.civil.sources[task.desired_emission_id]
+                receiver = self.civil.receivers[task.receiver_id]
+                pair = (source.satellite_id, receiver.station_id)
+                if task.link_id.startswith(("isl_", "sgl_")) and task.link_id != f"sgl_{pair[0]}_{pair[1]}":
+                    raise ValueError("civil link ID conflicts with reserved EM link names")
+                self.civil_pairs.add(pair)
+                self.civil_links[task.link_id] = LinkConfigModel(
+                    id=task.link_id, link_type=LinkType.SGL, source_id=source.satellite_id,
+                    target_id=receiver.station_id, center_freq_hz=source.channel.center_hz,
+                    bandwidth_hz=source.channel.bandwidth_hz, tx_power_dbm=source.total_power_dbm,
+                )
 
-    def _build_links(self, when: datetime) -> list[LinkState]:
+    def _build_links(self, when: datetime, civil: dict[str, MultiBandSnapshot] | None) -> list[LinkState]:
         defaults = self.scenario.default_links
         isl = self.orbit.build_isl_links(when, max_range_km=4500, defaults=defaults)
         sgl = self.orbit.build_sgl_links(when, defaults)
         isl = isl[:200]
-        all_links = isl + sgl
+        # Explicit carrier tasks replace the default for that satellite/site pair only.
+        all_links = isl + [link for link in sgl if (link.source_id, link.target_id) not in self.civil_pairs]
         links = [self.propagation.compute_link_state(link, when) for link in all_links]
-        return self.real_observations.apply_link_observations(when, links)
+        links = self.real_observations.apply_link_observations(when, links)
+        if civil is not None:
+            for key, config in self.civil_links.items():
+                links.append(self.propagation.compute_link_state(config, when, civil=civil[key]))
+        return links
 
     def _build_spectrum_grid(self, links: list[LinkState], when: datetime) -> SpectrumGrid:
         bins = np.linspace(self.FREQ_START, self.FREQ_END, self.NUM_BINS)
@@ -74,7 +102,8 @@ class SituationalEngine:
         )
 
     def generate(self, when: datetime) -> SituationalSnapshot:
-        links = self._build_links(when)
+        civil = self.civil.at(self.orbit, when) if self.civil else None
+        links = self._build_links(when, civil)
         simulated_grid = self._build_spectrum_grid(links, when)
         grid = self.real_observations.spectrum_grid(when, simulated_grid)
         jammer_info = []
@@ -121,6 +150,7 @@ class SituationalEngine:
             timestamp=when,
             scenario_id=self.scenario.scenario_id,
             links=links,
+            multiband=civil,
             spectrum_grid=grid,
             jammers=jammer_info,
             explanation=explanation,
@@ -155,6 +185,11 @@ class SituationalEngine:
         if not bad:
             return "当前态势正常，未检测到显著电磁干扰影响。"
         worst = min(bad, key=lambda link: link.sinr_db)
+        if worst.link_id in self.civil_links:
+            return (f"民用下行链路 {worst.link_id} 的 SINR 为 {worst.sinr_db:.3f} dB，"
+                    "可在多频段快照中核对各通信载波的功率贡献。")
+        if self.civil and not jammers:
+            return f"链路 {worst.link_id} 的 SINR 为 {worst.sinr_db:.3f} dB，风险等级 {worst.risk_level.value}。"
         jam_names = ", ".join(jammer["name"] or jammer["id"] for jammer in jammers[:3])
         return (
             f"链路 {worst.link_id} SINR={worst.sinr_db:.1f}dB，风险等级 {worst.risk_level.value}。"

@@ -31,6 +31,7 @@ from app.models.schemas import (
 from app.services.agent import agent_status
 from app.services.experiments import experiment_service
 from app.services.scenario_manager import sim_manager
+from app.services.multiband_study import MultiBandStudy
 
 router = APIRouter(prefix="/api/v1")
 compat_router = APIRouter(tags=["inter-compatible"])
@@ -122,6 +123,7 @@ def _inter_snapshot_payload(snapshot: dict, step_s: int | None = None) -> dict:
         "sinr": _sinr_records(snapshot),
         "risk": {"dimensions": risk_dimensions, "top_links": sorted(visible, key=lambda item: item.get("sinr_db", 999))[:10]},
         "spectrum": snapshot.get("spectrum_grid"),
+        **({"multiband": snapshot["multiband"]} if snapshot.get("multiband") is not None else {}),
         "spectrum_resources": snapshot.get("spectrum_resources", {}),
         "situation_heatmap": snapshot.get("situation_heatmap", {}),
         "prediction": forecast,
@@ -194,6 +196,8 @@ def load_scenario(req: ImportScenarioRequest):
         return {"status": "ok", "scenario_id": scenario.scenario_id, "name": scenario.name, "data_sources": [item.model_dump(mode="json") for item in sim_manager.get_data_sources()]}
     except FileNotFoundError:
         raise HTTPException(404, f"Scenario not found: {req.path}")
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
         raise HTTPException(500, str(exc))
 
@@ -207,6 +211,8 @@ def scenario_library():
 def load_scenario_from_library(req: ScenarioLibraryLoadRequest):
     try:
         return sim_manager.load_scenario_from_library(req.library_key)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(400, str(exc))
 
@@ -216,6 +222,22 @@ def current_scenario():
     if not sim_manager.scenario:
         raise HTTPException(400, "No scenario loaded")
     return sim_manager.scenario.model_dump(mode="json")
+
+
+@router.get("/scenario/multiband-study")
+def current_multiband_study() -> MultiBandStudy:
+    """Copy the configured interval for isolated replay, leaving the live clock untouched."""
+    scenario = sim_manager.scenario
+    if not scenario or not scenario.civil_coexistence or not sim_manager.orbit:
+        raise HTTPException(409, "当前 EM 场景未配置多频段任务，请先从场景库载入民用频谱共存场景。")
+    if scenario.time_step_sec <= 0 or scenario.simulation_duration_sec < 0:
+        raise HTTPException(422, "场景时长或采样间隔无效。")
+    return MultiBandStudy(
+        epoch=sim_manager.orbit.epoch, step_sec=scenario.time_step_sec,
+        steps=scenario.simulation_duration_sec // scenario.time_step_sec + 1,
+        satellites=tuple(sim_manager.satellites), stations=tuple(scenario.ground_stations),
+        scenario=scenario.civil_coexistence,
+    )
 
 
 @router.get("/scenario/data-sources")
