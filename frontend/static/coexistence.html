@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>低轨频谱共存实验 · EM</title>
+  <link rel="stylesheet" href="css/coexistence.css">
+  <link rel="stylesheet" href="css/multiband.css">
+  <script type="module" src="js/pages/MultibandPage.js"></script>
+  <script type="module" src="js/pages/CoexistencePage.js"></script>
+</head>
+<body>
+  <main id="multiband" hidden>
+    <header class="mb-head">
+      <div>
+        <a href="index.html" class="mb-back">← EM 态势平台</a>
+        <h1>多频段干扰态势</h1>
+      </div>
+      <nav aria-label="频谱共存实验">
+        <a aria-current="page" href="#multiband">多频段分析</a><a href="#classic">双系统实验</a>
+      </nav>
+    </header>
+    <div class="mb-actions">
+      <label for="mb-source">场景</label>
+      <select id="mb-source">
+        <option value="demo">三星双频段 · 合成示例</option>
+        <option value="current">当前 EM 场景</option>
+        <option value="file" hidden>导入的配置</option>
+      </select>
+      <button id="mb-run" class="primary">运行仿真</button>
+      <span class="grow"></span>
+      <input type="file" accept=".json,application/json" id="mb-file" hidden>
+      <button id="mb-import">导入 JSON 复算</button>
+      <button id="mb-save" disabled>↓ 导出结果</button>
+    </div>
+    <p id="mb-message" role="status"></p>
+    <div id="mb-output" hidden>
+      <div class="mb-control">
+        <select id="mb-link" aria-label="接收链路"></select>
+        <div class="mb-steps">
+          <button id="mb-prev" aria-label="上一时刻">‹</button>
+          <button id="mb-play">播放</button>
+          <button id="mb-next" aria-label="下一时刻">›</button>
+        </div>
+        <input id="mb-time" type="range" min="0" max="0" value="0" aria-label="仿真时刻">
+        <output id="mb-elapsed" for="mb-time"></output>
+      </div>
+      <div class="mb-facts">
+        <div><small>接收状态</small><strong id="mb-state"></strong><span id="mb-clock"></span></div>
+        <div><small>总干扰功率 · dBm</small><strong id="mb-power"></strong><span id="mb-count"></span></div>
+        <div><small>链路 SINR · dB</small><strong id="mb-quality"></strong><span id="mb-clean"></span></div>
+        <div><small>相对基准下降 · dB</small><strong id="mb-drop"></strong><span id="mb-valid"></span></div>
+      </div>
+      <div class="mb-panels">
+        <section>
+          <div class="mb-title"><h2>接收频谱</h2><button id="mb-zoom" aria-pressed="false">聚焦接收通带</button></div>
+          <div id="mb-legend" class="mb-legend"></div>
+          <div id="mb-spectrum" class="mb-plot"></div>
+          <div class="mb-note" id="mb-band"></div>
+        </section>
+        <section>
+          <div class="mb-title"><h2>干扰来源贡献</h2><span>按载波</span></div>
+          <div id="mb-sources"></div>
+        </section>
+        <section>
+          <div class="mb-title"><h2>SINR 时序对照</h2><button id="mb-difference" aria-pressed="false">查看下降量</button></div>
+          <div id="mb-lines" class="mb-legend"></div>
+          <div id="mb-trend" class="mb-plot"></div>
+          <div class="mb-note" id="mb-readout"></div>
+        </section>
+        <section>
+          <div class="mb-title"><h2>频段间干扰矩阵</h2><span>dBm</span></div>
+          <div class="mb-scroll" id="mb-matrix"></div>
+          <p class="mb-note">行表示发射频段，列表示目标频段。仅统计所选链路，颜色深浅表示功率占比。</p>
+        </section>
+        <section class="mb-wide">
+          <div class="mb-title"><h2>频谱耦合明细</h2><span>当前采样点</span></div>
+          <div id="mb-detail" class="mb-scroll"></div>
+        </section>
+      </div>
+      <p class="mb-note" id="mb-assumptions"></p>
+    </div>
+  </main>
+  <main id="classic">
+    <header>
+      <a href="index.html">返回 EM 态势平台</a>
+      <a href="#multiband" class="mb-switch">多频段分析 →</a>
+      <h1>低轨频谱共存实验</h1>
+      <p>观察两套合成民用低轨系统的下行频谱，以及系统 A 接收端的干扰功率与 SINR。</p>
+    </header>
+    <div class="layout">
+      <section aria-labelledby="controls-title">
+        <h2 id="controls-title">场景配置</h2>
+        <label for="case">预期工况</label>
+        <select id="case">
+          <option value="out_of_band">跨频段带外泄漏</option>
+          <option value="adjacent">同频段邻频泄漏</option>
+          <option value="co_channel">同频重叠</option>
+          <option value="reference">无其他系统发射</option>
+        </select>
+        <button id="reference" type="button">载入基准参数</button>
+        <label for="prompt">自然语言需求</label>
+        <textarea id="prompt" rows="5" maxlength="1600">以 12000 MHz、50 MHz 带宽接收 A。B 使用另一频段的 12220 MHz，带宽 50 MHz，每侧肩部宽 200 MHz，功率谱密度较主信道低 30 dB。两系统均用 30 dBm，接收站在赤道原点，每 20 秒采样一次，共 15 次。</textarea>
+        <details>
+          <summary>锁定已确认的参数</summary>
+          <label for="fixed">输入字段路径及其固定值，频率单位用 MHz</label>
+          <textarea id="fixed" rows="3" spellcheck="false" placeholder='{"desired.channel.center_mhz": 12000, "steps": 15}'></textarea>
+        </details>
+        <button id="draft" type="button">生成草案并试跑</button>
+        <label for="scenario">配置 JSON（可手工编辑）</label>
+        <textarea id="scenario" rows="12" spellcheck="false"></textarea>
+        <button id="run" type="button">确认配置并仿真</button>
+        <button id="download" type="button" disabled>下载结果 JSON</button>
+        <p id="status" role="status"></p>
+        <ol id="attempts" aria-label="草案试跑记录"></ol>
+      </section>
+      <div class="results" aria-label="仿真结果">
+        <section>
+          <h2>接收点功率谱</h2>
+          <p class="legend"><span class="a">系统 A</span><span class="b">系统 B</span><span class="band">A 接收通带</span></p>
+          <label for="time">采样时刻 <output id="elapsed"></output></label>
+          <input id="time" type="range" min="0" max="0" value="0" disabled>
+          <canvas id="spectrum" data-height="260" aria-label="功率谱密度与接收通带图"></canvas>
+          <p id="coupling"></p>
+          <ul id="contributions" aria-label="当前时刻干扰来源"></ul>
+        </section>
+        <section>
+          <h2>链路 SINR</h2>
+          <canvas id="series" data-height="210" aria-label="按仿真时间绘制的 SINR 曲线"></canvas>
+          <p id="sample"></p>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

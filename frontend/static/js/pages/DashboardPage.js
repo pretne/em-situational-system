@@ -588,7 +588,11 @@ const LLM_WORKFLOWS = {
         const heading=document.createElement('div');heading.className='agent-library-heading';
         const name=document.createElement('strong');name.textContent=item.name||item.scenario_id;
         const tag=document.createElement('span');tag.textContent=item.is_current?'当前场景':item.origin_label||item.source_label||'场景';heading.append(name,tag);
-        const detail=document.createElement('small');detail.textContent=`卫星 ${item.satellite_count??'-'} · 地面站 ${item.ground_station_count??'-'} · 干扰源 ${item.jammer_count??'-'}`;
+        const detail=document.createElement('small');
+        const sources=item.civil_carrier_count!=null
+          ? `通信载波 ${item.civil_carrier_count} · 频段 ${item.civil_band_count}`
+          : `干扰源 ${item.jammer_count??'-'}`;
+        detail.textContent=`卫星 ${item.satellite_count??'-'} · 地面站 ${item.ground_station_count??'-'} · ${sources}`;
         const origin=document.createElement('em');origin.textContent=item.request_text?`生成需求：${item.request_text}`:`来源：${item.generation_method==='system_preconfigured'?'系统预置场景':item.generation_method||'未知'}`;
         const button=document.createElement('button');button.type='button';button.className='agent-library-load';button.textContent=item.is_current?'正在使用':'加载此场景';button.disabled=Boolean(item.is_current);button.addEventListener('click',()=>loadScenarioLibraryItem(item));
         entry.append(heading,detail,origin,button);list.appendChild(entry);
