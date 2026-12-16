@@ -1,0 +1,28 @@
+{
+  "experiment": "E3-E4-synthetic-v1",
+  "reference": "from_legacy(out_of_band)",
+  "model_version": "civil-multiband-1",
+  "source_sha256": {
+    "scripts/run_spectral_factorial.py": "88c1a082ac471c7d9c716b86e6b3dbce1d219acb27ce9d6a974932883b1025cb",
+    "app/models/multiband.py": "36c5abebeee1f5c9f616ebd41b2d96c33c4cf2f97da76b7f245aa8131e937008",
+    "app/services/coexistence.py": "ccdd2157cc4b7e35f7c114d50131245f3433c5a124a452f9aa57a24b56346eb3",
+    "app/services/multiband_study.py": "e19e4afccdd540520c39d98fb2edeb37a8c9377b1a86e4b306e957700d2aabcc",
+    "app/services/multiband.py": "7bd80d47dc154b4fed16140808f682f2abbfda5c9f8f9daf5e22bbb77974e13b",
+    "app/services/orbit.py": "394057861c637974528999e40e105b827c1b572ad4161d91303af33877a18911",
+    "app/services/propagation.py": "ce8129d516c7e1f4c667b2ac01f45a8d02c5c5a440b59614053a6f755d1795f2",
+    "app/services/emission_spectrum.py": "98f49bde0c3d38e61edc0c83244738eaa251f53860cf2fe8db0889180db1ad4b",
+    "app/services/receiver_filter.py": "2fe3bf2513b27cd7dc98f1a47a4723ef26b02fe2f45a0f6c71239db61ac9e3b6",
+    "app/services/spectral_coupling.py": "aa900d3281371d8234fbc2191a60d365a07f9796f3198c0631189c6492c37358"
+  },
+  "file_sha256": {
+    "offR0.json": "da0b3c7aecb883170687c1124b3f16785208eb97ba8ec54b594cc6bc3656431e",
+    "offR1.json": "adc80dd905573f5b2270642624a8bf5dbb8299bab164b1fac72e0d135e43bc35",
+    "samples.csv": "94e893afc9bd21d30fe15203865aa956f3e771e7837e9049a6172e352d49dac3",
+    "sinr.png": "76d3b06c77967f500807dfc09c1fd452d79fb97f5a662ade267948a60db817e4",
+    "summary.csv": "95e49bc5e18c2265893c7d3c9c0dd176e4595eac8018d0df78ad393d2e115e2d",
+    "T0R0.json": "b1765097994ac75913d6c5e20d124aa928ac708f80703b79cdad7751a87cb1e1",
+    "T0R1.json": "cb1d15d41c0eee8aca45171799b458e381734aa1bd37d1984418584cdb77dbc6",
+    "T1R0.json": "362032d3b05563029ff1086fe63278903fdbcc524624f2ad403d25b49c733872",
+    "T1R1.json": "19e1755cec36247394be55df3bfa7fa63edf34f6a7273c3043851d6926527a3d"
+  }
+}
