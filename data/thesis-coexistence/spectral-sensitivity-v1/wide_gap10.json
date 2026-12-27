@@ -1,0 +1,1901 @@
+{
+  "study": {
+    "model_version": "civil-multiband-1",
+    "epoch": "2026-06-15T12:00:00Z",
+    "step_sec": 20,
+    "steps": 15,
+    "satellites": [
+      {
+        "id": "system_a",
+        "name": "EMS-system_a",
+        "tle_line1": "ALT=550.0;INC=53.0;RAAN=0.0;MA=0.0;EPOCH=2026-06-15T12:00:00+00:00",
+        "tle_line2": "PLANE=0;SLOT=0",
+        "orbit_plane": 0
+      },
+      {
+        "id": "system_b",
+        "name": "EMS-system_b",
+        "tle_line1": "ALT=600.0;INC=55.0;RAAN=3.0;MA=0.0;EPOCH=2026-06-15T12:00:00+00:00",
+        "tle_line2": "PLANE=1;SLOT=1",
+        "orbit_plane": 1
+      }
+    ],
+    "stations": [
+      {
+        "id": "rx_a",
+        "name": "合成接收站 A",
+        "latitude": 0.0,
+        "longitude": 0.0,
+        "altitude_m": 0.0,
+        "antenna_gain_dbi": 30.0,
+        "visible_elevation_deg": 10.0
+      }
+    ],
+    "scenario": {
+      "emissions": [
+        {
+          "emission_id": "system_a",
+          "system_id": "system_a",
+          "satellite_id": "system_a",
+          "channel": {
+            "center_hz": 12025000000.0,
+            "bandwidth_hz": 240000000.0,
+            "channel_id": "system_a_channel",
+            "band": {
+              "band_id": "lower",
+              "low_hz": 11700000000.0,
+              "high_hz": 12150000000.0
+            }
+          },
+          "total_power_dbm": 30.0,
+          "shape": "legacy_shoulders",
+          "segments": [],
+          "shoulder_width_hz": 0.0,
+          "shoulder_attenuation_db": 30.0,
+          "provenance": {
+            "kind": "synthetic",
+            "source": "Synthetic, width 240 MHz from https://arxiv.org/pdf/2210.11578#page=11, centers and filtering assumed",
+            "version": "1",
+            "reference_bandwidth_hz": 1.0
+          }
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "channel": {
+            "center_hz": 12275000000.0,
+            "bandwidth_hz": 240000000.0,
+            "channel_id": "system_b_channel",
+            "band": {
+              "band_id": "upper",
+              "low_hz": 12150000000.0,
+              "high_hz": 12700000000.0
+            }
+          },
+          "total_power_dbm": 30.0,
+          "shape": "legacy_shoulders",
+          "segments": [],
+          "shoulder_width_hz": 20000000.0,
+          "shoulder_attenuation_db": 30.0,
+          "provenance": {
+            "kind": "synthetic",
+            "source": "Synthetic, width 240 MHz from https://arxiv.org/pdf/2210.11578#page=11, centers and filtering assumed, gap 10 MHz (only 10 MHz from paper), synthetic shoulders",
+            "version": "1",
+            "reference_bandwidth_hz": 1.0
+          }
+        }
+      ],
+      "receivers": [
+        {
+          "center_hz": 12025000000.0,
+          "bandwidth_hz": 240000000.0,
+          "receiver_id": "rx_a",
+          "station_id": "rx_a",
+          "noise_figure_db": 4.0,
+          "response": [
+            {
+              "offset_low_hz": -140000000.0,
+              "offset_high_hz": -120000000.0,
+              "attenuation_db": 30.0
+            },
+            {
+              "offset_low_hz": -120000000.0,
+              "offset_high_hz": 120000000.0,
+              "attenuation_db": 0.0
+            },
+            {
+              "offset_low_hz": 120000000.0,
+              "offset_high_hz": 140000000.0,
+              "attenuation_db": 30.0
+            }
+          ],
+          "provenance": {
+            "kind": "synthetic",
+            "source": "Synthetic, width 240 MHz from https://arxiv.org/pdf/2210.11578#page=11, centers and filtering assumed",
+            "version": "1",
+            "reference_bandwidth_hz": 1.0
+          }
+        }
+      ],
+      "tasks": [
+        {
+          "link_id": "system_a_rx_a",
+          "receiver_id": "rx_a",
+          "desired_emission_id": "system_a"
+        }
+      ]
+    }
+  },
+  "assumptions": {
+    "tx_gain_dbi": 36.0,
+    "rx_gain_dbi": 24.0,
+    "doppler_shift_applied": false,
+    "loss_sampling": "segment_midpoint"
+  },
+  "samples": [
+    {
+      "timestamp": "2026-06-15T12:00:00Z",
+      "link_id": "system_a_rx_a",
+      "receiver_id": "rx_a",
+      "station_id": "rx_a",
+      "desired_emission_id": "system_a",
+      "receiver_band": "lower",
+      "status": "valid",
+      "visible_emission_ids": [
+        "system_a",
+        "system_b"
+      ],
+      "missing_emission_ids": [],
+      "geometry_by_satellite": {
+        "system_a": {
+          "range_km": 550.0,
+          "elevation_deg": 90.0,
+          "visible": true
+        },
+        "system_b": {
+          "range_km": 694.0683435541333,
+          "elevation_deg": 58.2882870308552,
+          "visible": true
+        }
+      },
+      "received_spectrum": [
+        {
+          "emission_id": "system_a",
+          "segment_id": 0,
+          "component": "main",
+          "low_hz": 11905000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 3.4141984299178177e-17
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 0,
+          "component": "shoulder",
+          "low_hz": 12135000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 1.960272204437509e-20
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 1,
+          "component": "main",
+          "low_hz": 12155000000.0,
+          "high_hz": 12395000000.0,
+          "psd_mw_hz": 1.899399773617819e-17
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 2,
+          "component": "shoulder",
+          "low_hz": 12395000000.0,
+          "high_hz": 12415000000.0,
+          "psd_mw_hz": 1.8391467409817743e-20
+        }
+      ],
+      "equivalent_bandwidth_hz": 240040000.0,
+      "noise_mw": 2.4003999999999956e-09,
+      "signal_mw": 8.194076231802762e-09,
+      "desired_shoulder_mw": 0.0,
+      "interference_mw": 3.8616322502597656e-13,
+      "interference_dbm": -124.13229087182069,
+      "sinr_db": 5.331465206040029,
+      "contributions": [
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 1,
+          "component": "shoulder",
+          "region": "passband",
+          "low_hz": 12135000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 1.960272204437509e-20,
+          "response_power": 1.0,
+          "power_mw": 1.960272204437509e-13
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 2,
+          "component": "shoulder",
+          "region": "skirt",
+          "low_hz": 12145000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 1.960272204437509e-20,
+          "response_power": 0.001,
+          "power_mw": 1.9602722044375088e-16
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 1,
+          "rx_segment_id": 2,
+          "component": "main",
+          "region": "skirt",
+          "low_hz": 12155000000.0,
+          "high_hz": 12165000000.0,
+          "psd_mw_hz": 1.899399773617819e-17,
+          "response_power": 0.001,
+          "power_mw": 1.8993997736178193e-13
+        }
+      ],
+      "by_emission_mw": {
+        "system_b": 3.8616322502597656e-13
+      },
+      "band_matrix_mw": {
+        "upper": {
+          "lower": 3.8616322502597656e-13
+        }
+      }
+    },
+    {
+      "timestamp": "2026-06-15T12:00:20Z",
+      "link_id": "system_a_rx_a",
+      "receiver_id": "rx_a",
+      "station_id": "rx_a",
+      "desired_emission_id": "system_a",
+      "receiver_band": "lower",
+      "status": "valid",
+      "visible_emission_ids": [
+        "system_a",
+        "system_b"
+      ],
+      "missing_emission_ids": [],
+      "geometry_by_satellite": {
+        "system_a": {
+          "range_km": 567.5403336485294,
+          "elevation_deg": 75.10165618980967,
+          "visible": true
+        },
+        "system_b": {
+          "range_km": 743.0703322421089,
+          "elevation_deg": 51.92144948918146,
+          "visible": true
+        }
+      },
+      "received_spectrum": [
+        {
+          "emission_id": "system_a",
+          "segment_id": 0,
+          "component": "main",
+          "low_hz": 11905000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 3.1687557028862524e-17
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 0,
+          "component": "shoulder",
+          "low_hz": 12135000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 1.6565951361213392e-20
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 1,
+          "component": "main",
+          "low_hz": 12155000000.0,
+          "high_hz": 12395000000.0,
+          "psd_mw_hz": 1.6036750847460988e-17
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 2,
+          "component": "shoulder",
+          "low_hz": 12395000000.0,
+          "high_hz": 12415000000.0,
+          "psd_mw_hz": 1.5517308052257932e-20
+        }
+      ],
+      "equivalent_bandwidth_hz": 240040000.0,
+      "noise_mw": 2.4003999999999956e-09,
+      "signal_mw": 7.605013686927006e-09,
+      "desired_shoulder_mw": 0.0,
+      "interference_mw": 3.2619268160035595e-13,
+      "interference_dbm": -124.86525786938402,
+      "sinr_db": 5.0075736921758995,
+      "contributions": [
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 1,
+          "component": "shoulder",
+          "region": "passband",
+          "low_hz": 12135000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 1.6565951361213392e-20,
+          "response_power": 1.0,
+          "power_mw": 1.6565951361213393e-13
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 2,
+          "component": "shoulder",
+          "region": "skirt",
+          "low_hz": 12145000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 1.6565951361213392e-20,
+          "response_power": 0.001,
+          "power_mw": 1.6565951361213394e-16
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 1,
+          "rx_segment_id": 2,
+          "component": "main",
+          "region": "skirt",
+          "low_hz": 12155000000.0,
+          "high_hz": 12165000000.0,
+          "psd_mw_hz": 1.6036750847460988e-17,
+          "response_power": 0.001,
+          "power_mw": 1.603675084746099e-13
+        }
+      ],
+      "by_emission_mw": {
+        "system_b": 3.2619268160035595e-13
+      },
+      "band_matrix_mw": {
+        "upper": {
+          "lower": 3.2619268160035595e-13
+        }
+      }
+    },
+    {
+      "timestamp": "2026-06-15T12:00:40Z",
+      "link_id": "system_a_rx_a",
+      "receiver_id": "rx_a",
+      "station_id": "rx_a",
+      "desired_emission_id": "system_a",
+      "receiver_band": "lower",
+      "status": "valid",
+      "visible_emission_ids": [
+        "system_a",
+        "system_b"
+      ],
+      "missing_emission_ids": [],
+      "geometry_by_satellite": {
+        "system_a": {
+          "range_km": 617.1703914232731,
+          "elevation_deg": 61.78679672346224,
+          "visible": true
+        },
+        "system_b": {
+          "range_km": 813.18300869572,
+          "elevation_deg": 45.13459650543848,
+          "visible": true
+        }
+      },
+      "received_spectrum": [
+        {
+          "emission_id": "system_a",
+          "segment_id": 0,
+          "component": "main",
+          "low_hz": 11905000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 2.5893380798618676e-17
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 0,
+          "component": "shoulder",
+          "low_hz": 12135000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 1.3213454753656519e-20
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 1,
+          "component": "main",
+          "low_hz": 12155000000.0,
+          "high_hz": 12395000000.0,
+          "psd_mw_hz": 1.2776631874530499e-17
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 2,
+          "component": "shoulder",
+          "low_hz": 12395000000.0,
+          "high_hz": 12415000000.0,
+          "psd_mw_hz": 1.235140555542551e-20
+        }
+      ],
+      "equivalent_bandwidth_hz": 240040000.0,
+      "noise_mw": 2.4003999999999956e-09,
+      "signal_mw": 6.214411391668482e-09,
+      "desired_shoulder_mw": 0.0,
+      "interference_mw": 2.6003300082940676e-13,
+      "interference_dbm": -125.84971532149844,
+      "sinr_db": 4.13069337754564,
+      "contributions": [
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 1,
+          "component": "shoulder",
+          "region": "passband",
+          "low_hz": 12135000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 1.3213454753656519e-20,
+          "response_power": 1.0,
+          "power_mw": 1.321345475365652e-13
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 2,
+          "component": "shoulder",
+          "region": "skirt",
+          "low_hz": 12145000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 1.3213454753656519e-20,
+          "response_power": 0.001,
+          "power_mw": 1.321345475365652e-16
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 1,
+          "rx_segment_id": 2,
+          "component": "main",
+          "region": "skirt",
+          "low_hz": 12155000000.0,
+          "high_hz": 12165000000.0,
+          "psd_mw_hz": 1.2776631874530499e-17,
+          "response_power": 0.001,
+          "power_mw": 1.27766318745305e-13
+        }
+      ],
+      "by_emission_mw": {
+        "system_b": 2.6003300082940676e-13
+      },
+      "band_matrix_mw": {
+        "upper": {
+          "lower": 2.6003300082940676e-13
+        }
+      }
+    },
+    {
+      "timestamp": "2026-06-15T12:01:00Z",
+      "link_id": "system_a_rx_a",
+      "receiver_id": "rx_a",
+      "station_id": "rx_a",
+      "desired_emission_id": "system_a",
+      "receiver_band": "lower",
+      "status": "valid",
+      "visible_emission_ids": [
+        "system_a",
+        "system_b"
+      ],
+      "missing_emission_ids": [],
+      "geometry_by_satellite": {
+        "system_a": {
+          "range_km": 692.0009404367057,
+          "elevation_deg": 50.78643375864561,
+          "visible": true
+        },
+        "system_b": {
+          "range_km": 899.4589612991513,
+          "elevation_deg": 38.89452684802631,
+          "visible": true
+        }
+      },
+      "received_spectrum": [
+        {
+          "emission_id": "system_a",
+          "segment_id": 0,
+          "component": "main",
+          "low_hz": 11905000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 1.9565401222431665e-17
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 0,
+          "component": "shoulder",
+          "low_hz": 12135000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 1.0198032270438534e-20
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 1,
+          "component": "main",
+          "low_hz": 12155000000.0,
+          "high_hz": 12395000000.0,
+          "psd_mw_hz": 9.849549835034743e-18
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 2,
+          "component": "shoulder",
+          "low_hz": 12395000000.0,
+          "high_hz": 12415000000.0,
+          "psd_mw_hz": 9.510785388598503e-21
+        }
+      ],
+      "equivalent_bandwidth_hz": 240040000.0,
+      "noise_mw": 2.4003999999999956e-09,
+      "signal_mw": 4.695696293383599e-09,
+      "desired_shoulder_mw": 0.0,
+      "interference_mw": 2.0057780137743715e-13,
+      "interference_dbm": -126.97717133492829,
+      "sinr_db": 2.9138009370686113,
+      "contributions": [
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 1,
+          "component": "shoulder",
+          "region": "passband",
+          "low_hz": 12135000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 1.0198032270438534e-20,
+          "response_power": 1.0,
+          "power_mw": 1.0198032270438534e-13
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 2,
+          "component": "shoulder",
+          "region": "skirt",
+          "low_hz": 12145000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 1.0198032270438534e-20,
+          "response_power": 0.001,
+          "power_mw": 1.0198032270438534e-16
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 1,
+          "rx_segment_id": 2,
+          "component": "main",
+          "region": "skirt",
+          "low_hz": 12155000000.0,
+          "high_hz": 12165000000.0,
+          "psd_mw_hz": 9.849549835034743e-18,
+          "response_power": 0.001,
+          "power_mw": 9.849549835034743e-14
+        }
+      ],
+      "by_emission_mw": {
+        "system_b": 2.0057780137743715e-13
+      },
+      "band_matrix_mw": {
+        "upper": {
+          "lower": 2.0057780137743715e-13
+        }
+      }
+    },
+    {
+      "timestamp": "2026-06-15T12:01:20Z",
+      "link_id": "system_a_rx_a",
+      "receiver_id": "rx_a",
+      "station_id": "rx_a",
+      "desired_emission_id": "system_a",
+      "receiver_band": "lower",
+      "status": "valid",
+      "visible_emission_ids": [
+        "system_a",
+        "system_b"
+      ],
+      "missing_emission_ids": [],
+      "geometry_by_satellite": {
+        "system_a": {
+          "range_km": 784.8286009915793,
+          "elevation_deg": 42.024264001297844,
+          "visible": true
+        },
+        "system_b": {
+          "range_km": 997.6833952144674,
+          "elevation_deg": 33.464005336809905,
+          "visible": true
+        }
+      },
+      "received_spectrum": [
+        {
+          "emission_id": "system_a",
+          "segment_id": 0,
+          "component": "main",
+          "low_hz": 11905000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 1.4265557817768836e-17
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 0,
+          "component": "shoulder",
+          "low_hz": 12135000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 7.755617499640867e-21
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 1,
+          "component": "main",
+          "low_hz": 12155000000.0,
+          "high_hz": 12395000000.0,
+          "psd_mw_hz": 7.480254634855239e-18
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 2,
+          "component": "shoulder",
+          "low_hz": 12395000000.0,
+          "high_hz": 12415000000.0,
+          "psd_mw_hz": 7.21134680398187e-21
+        }
+      ],
+      "equivalent_bandwidth_hz": 240040000.0,
+      "noise_mw": 2.4003999999999956e-09,
+      "signal_mw": 3.4237338762645206e-09,
+      "desired_shoulder_mw": 0.0,
+      "interference_mw": 1.5243627751995747e-13,
+      "interference_dbm": -128.1691166520216,
+      "sinr_db": 1.5418880311399619,
+      "contributions": [
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 1,
+          "component": "shoulder",
+          "region": "passband",
+          "low_hz": 12135000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 7.755617499640867e-21,
+          "response_power": 1.0,
+          "power_mw": 7.755617499640866e-14
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 2,
+          "component": "shoulder",
+          "region": "skirt",
+          "low_hz": 12145000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 7.755617499640867e-21,
+          "response_power": 0.001,
+          "power_mw": 7.755617499640867e-17
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 1,
+          "rx_segment_id": 2,
+          "component": "main",
+          "region": "skirt",
+          "low_hz": 12155000000.0,
+          "high_hz": 12165000000.0,
+          "psd_mw_hz": 7.480254634855239e-18,
+          "response_power": 0.001,
+          "power_mw": 7.480254634855239e-14
+        }
+      ],
+      "by_emission_mw": {
+        "system_b": 1.5243627751995747e-13
+      },
+      "band_matrix_mw": {
+        "upper": {
+          "lower": 1.5243627751995747e-13
+        }
+      }
+    },
+    {
+      "timestamp": "2026-06-15T12:01:40Z",
+      "link_id": "system_a_rx_a",
+      "receiver_id": "rx_a",
+      "station_id": "rx_a",
+      "desired_emission_id": "system_a",
+      "receiver_band": "lower",
+      "status": "valid",
+      "visible_emission_ids": [
+        "system_a",
+        "system_b"
+      ],
+      "missing_emission_ids": [],
+      "geometry_by_satellite": {
+        "system_a": {
+          "range_km": 890.0053022859099,
+          "elevation_deg": 35.08563532449826,
+          "visible": true
+        },
+        "system_b": {
+          "range_km": 1104.6383609279237,
+          "elevation_deg": 28.81925930716403,
+          "visible": true
+        }
+      },
+      "received_spectrum": [
+        {
+          "emission_id": "system_a",
+          "segment_id": 0,
+          "component": "main",
+          "low_hz": 11905000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 1.0298850604233893e-17
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 0,
+          "component": "shoulder",
+          "low_hz": 12135000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 5.873762495245455e-21
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 1,
+          "component": "main",
+          "low_hz": 12155000000.0,
+          "high_hz": 12395000000.0,
+          "psd_mw_hz": 5.6547887056249184e-18
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 2,
+          "component": "shoulder",
+          "low_hz": 12395000000.0,
+          "high_hz": 12415000000.0,
+          "psd_mw_hz": 5.44272487802872e-21
+        }
+      ],
+      "equivalent_bandwidth_hz": 240040000.0,
+      "noise_mw": 2.4003999999999956e-09,
+      "signal_mw": 2.471724145016134e-09,
+      "desired_shoulder_mw": 0.0,
+      "interference_mw": 1.1534424963365617e-13,
+      "interference_dbm": -129.38004051898176,
+      "sinr_db": 0.12695513647473788,
+      "contributions": [
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 1,
+          "component": "shoulder",
+          "region": "passband",
+          "low_hz": 12135000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 5.873762495245455e-21,
+          "response_power": 1.0,
+          "power_mw": 5.873762495245455e-14
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 2,
+          "component": "shoulder",
+          "region": "skirt",
+          "low_hz": 12145000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 5.873762495245455e-21,
+          "response_power": 0.001,
+          "power_mw": 5.873762495245455e-17
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 1,
+          "rx_segment_id": 2,
+          "component": "main",
+          "region": "skirt",
+          "low_hz": 12155000000.0,
+          "high_hz": 12165000000.0,
+          "psd_mw_hz": 5.6547887056249184e-18,
+          "response_power": 0.001,
+          "power_mw": 5.654788705624918e-14
+        }
+      ],
+      "by_emission_mw": {
+        "system_b": 1.1534424963365617e-13
+      },
+      "band_matrix_mw": {
+        "upper": {
+          "lower": 1.1534424963365617e-13
+        }
+      }
+    },
+    {
+      "timestamp": "2026-06-15T12:02:00Z",
+      "link_id": "system_a_rx_a",
+      "receiver_id": "rx_a",
+      "station_id": "rx_a",
+      "desired_emission_id": "system_a",
+      "receiver_band": "lower",
+      "status": "valid",
+      "visible_emission_ids": [
+        "system_a",
+        "system_b"
+      ],
+      "missing_emission_ids": [],
+      "geometry_by_satellite": {
+        "system_a": {
+          "range_km": 1003.6166972960586,
+          "elevation_deg": 29.531919732166575,
+          "visible": true
+        },
+        "system_b": {
+          "range_km": 1217.987161331443,
+          "elevation_deg": 24.84873878967454,
+          "visible": true
+        }
+      },
+      "received_spectrum": [
+        {
+          "emission_id": "system_a",
+          "segment_id": 0,
+          "component": "main",
+          "low_hz": 11905000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 7.46601328354249e-18
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 0,
+          "component": "shoulder",
+          "low_hz": 12135000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 4.451602543742552e-21
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 1,
+          "component": "main",
+          "low_hz": 12155000000.0,
+          "high_hz": 12395000000.0,
+          "psd_mw_hz": 4.2787447759801905e-18
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 2,
+          "component": "shoulder",
+          "low_hz": 12395000000.0,
+          "high_hz": 12415000000.0,
+          "psd_mw_hz": 4.1097592527207845e-21
+        }
+      ],
+      "equivalent_bandwidth_hz": 240040000.0,
+      "noise_mw": 2.4003999999999956e-09,
+      "signal_mw": 1.7918431880501978e-09,
+      "desired_shoulder_mw": 0.0,
+      "interference_mw": 8.734798922266485e-14,
+      "interference_dbm": -130.5874708815732,
+      "sinr_db": -1.269994213183292,
+      "contributions": [
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 1,
+          "component": "shoulder",
+          "region": "passband",
+          "low_hz": 12135000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 4.451602543742552e-21,
+          "response_power": 1.0,
+          "power_mw": 4.451602543742552e-14
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 2,
+          "component": "shoulder",
+          "region": "skirt",
+          "low_hz": 12145000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 4.451602543742552e-21,
+          "response_power": 0.001,
+          "power_mw": 4.4516025437425524e-17
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 1,
+          "rx_segment_id": 2,
+          "component": "main",
+          "region": "skirt",
+          "low_hz": 12155000000.0,
+          "high_hz": 12165000000.0,
+          "psd_mw_hz": 4.2787447759801905e-18,
+          "response_power": 0.001,
+          "power_mw": 4.2787447759801906e-14
+        }
+      ],
+      "by_emission_mw": {
+        "system_b": 8.734798922266485e-14
+      },
+      "band_matrix_mw": {
+        "upper": {
+          "lower": 8.734798922266485e-14
+        }
+      }
+    },
+    {
+      "timestamp": "2026-06-15T12:02:20Z",
+      "link_id": "system_a_rx_a",
+      "receiver_id": "rx_a",
+      "station_id": "rx_a",
+      "desired_emission_id": "system_a",
+      "receiver_band": "lower",
+      "status": "valid",
+      "visible_emission_ids": [
+        "system_a",
+        "system_b"
+      ],
+      "missing_emission_ids": [],
+      "geometry_by_satellite": {
+        "system_a": {
+          "range_km": 1123.0628407724264,
+          "elevation_deg": 25.007220361095325,
+          "visible": true
+        },
+        "system_b": {
+          "range_km": 1336.061616513563,
+          "elevation_deg": 21.430517579387153,
+          "visible": true
+        }
+      },
+      "received_spectrum": [
+        {
+          "emission_id": "system_a",
+          "segment_id": 0,
+          "component": "main",
+          "low_hz": 11905000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 5.4536687809354215e-18
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 0,
+          "component": "shoulder",
+          "low_hz": 12135000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 3.3838911290620964e-21
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 1,
+          "component": "main",
+          "low_hz": 12155000000.0,
+          "high_hz": 12395000000.0,
+          "psd_mw_hz": 3.2442654528098407e-18
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 2,
+          "component": "shoulder",
+          "low_hz": 12395000000.0,
+          "high_hz": 12415000000.0,
+          "psd_mw_hz": 3.1118337155391102e-21
+        }
+      ],
+      "equivalent_bandwidth_hz": 240040000.0,
+      "noise_mw": 2.4003999999999956e-09,
+      "signal_mw": 1.3088805074245011e-09,
+      "desired_shoulder_mw": 0.0,
+      "interference_mw": 6.631540473001e-14,
+      "interference_dbm": -131.78385575484668,
+      "sinr_db": -2.633956161012705,
+      "contributions": [
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 1,
+          "component": "shoulder",
+          "region": "passband",
+          "low_hz": 12135000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 3.3838911290620964e-21,
+          "response_power": 1.0,
+          "power_mw": 3.383891129062096e-14
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 2,
+          "component": "shoulder",
+          "region": "skirt",
+          "low_hz": 12145000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 3.3838911290620964e-21,
+          "response_power": 0.001,
+          "power_mw": 3.3838911290620966e-17
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 1,
+          "rx_segment_id": 2,
+          "component": "main",
+          "region": "skirt",
+          "low_hz": 12155000000.0,
+          "high_hz": 12165000000.0,
+          "psd_mw_hz": 3.2442654528098407e-18,
+          "response_power": 0.001,
+          "power_mw": 3.244265452809841e-14
+        }
+      ],
+      "by_emission_mw": {
+        "system_b": 6.631540473001e-14
+      },
+      "band_matrix_mw": {
+        "upper": {
+          "lower": 6.631540473001e-14
+        }
+      }
+    },
+    {
+      "timestamp": "2026-06-15T12:02:40Z",
+      "link_id": "system_a_rx_a",
+      "receiver_id": "rx_a",
+      "station_id": "rx_a",
+      "desired_emission_id": "system_a",
+      "receiver_band": "lower",
+      "status": "valid",
+      "visible_emission_ids": [
+        "system_a",
+        "system_b"
+      ],
+      "missing_emission_ids": [],
+      "geometry_by_satellite": {
+        "system_a": {
+          "range_km": 1246.6218483821347,
+          "elevation_deg": 21.247689689971015,
+          "visible": true
+        },
+        "system_b": {
+          "range_km": 1457.6696244220175,
+          "elevation_deg": 18.45739614026195,
+          "visible": true
+        }
+      },
+      "received_spectrum": [
+        {
+          "emission_id": "system_a",
+          "segment_id": 0,
+          "component": "main",
+          "low_hz": 11905000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 4.019654799567357e-18
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 0,
+          "component": "shoulder",
+          "low_hz": 12135000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 2.546926322699415e-21
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 1,
+          "component": "main",
+          "low_hz": 12155000000.0,
+          "high_hz": 12395000000.0,
+          "psd_mw_hz": 2.4367803388651263e-18
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 2,
+          "component": "shoulder",
+          "low_hz": 12395000000.0,
+          "high_hz": 12415000000.0,
+          "psd_mw_hz": 2.331397797791921e-21
+        }
+      ],
+      "equivalent_bandwidth_hz": 240040000.0,
+      "noise_mw": 2.4003999999999956e-09,
+      "signal_mw": 9.647171518961656e-10,
+      "desired_shoulder_mw": 0.0,
+      "interference_mw": 4.986253587887241e-14,
+      "interference_dbm": -133.02225638182918,
+      "sinr_db": -3.9589263942353448,
+      "contributions": [
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 1,
+          "component": "shoulder",
+          "region": "passband",
+          "low_hz": 12135000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 2.546926322699415e-21,
+          "response_power": 1.0,
+          "power_mw": 2.5469263226994152e-14
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 2,
+          "component": "shoulder",
+          "region": "skirt",
+          "low_hz": 12145000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 2.546926322699415e-21,
+          "response_power": 0.001,
+          "power_mw": 2.5469263226994154e-17
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 1,
+          "rx_segment_id": 2,
+          "component": "main",
+          "region": "skirt",
+          "low_hz": 12155000000.0,
+          "high_hz": 12165000000.0,
+          "psd_mw_hz": 2.4367803388651263e-18,
+          "response_power": 0.001,
+          "power_mw": 2.4367803388651263e-14
+        }
+      ],
+      "by_emission_mw": {
+        "system_b": 4.986253587887241e-14
+      },
+      "band_matrix_mw": {
+        "upper": {
+          "lower": 4.986253587887241e-14
+        }
+      }
+    },
+    {
+      "timestamp": "2026-06-15T12:03:00Z",
+      "link_id": "system_a_rx_a",
+      "receiver_id": "rx_a",
+      "station_id": "rx_a",
+      "desired_emission_id": "system_a",
+      "receiver_band": "lower",
+      "status": "valid",
+      "visible_emission_ids": [
+        "system_a",
+        "system_b"
+      ],
+      "missing_emission_ids": [],
+      "geometry_by_satellite": {
+        "system_a": {
+          "range_km": 1373.1359243513648,
+          "elevation_deg": 18.063306514128975,
+          "visible": true
+        },
+        "system_b": {
+          "range_km": 1581.9504293486546,
+          "elevation_deg": 15.842017166109509,
+          "visible": true
+        }
+      },
+      "received_spectrum": [
+        {
+          "emission_id": "system_a",
+          "segment_id": 0,
+          "component": "main",
+          "low_hz": 11905000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 2.9368972884383627e-18
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 0,
+          "component": "shoulder",
+          "low_hz": 12135000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 1.9024637129208985e-21
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 1,
+          "component": "main",
+          "low_hz": 12155000000.0,
+          "high_hz": 12395000000.0,
+          "psd_mw_hz": 1.8160022484782887e-18
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 2,
+          "component": "shoulder",
+          "low_hz": 12395000000.0,
+          "high_hz": 12415000000.0,
+          "psd_mw_hz": 1.7334702071215456e-21
+        }
+      ],
+      "equivalent_bandwidth_hz": 240040000.0,
+      "noise_mw": 2.4003999999999956e-09,
+      "signal_mw": 7.048553492252071e-10,
+      "desired_shoulder_mw": 0.0,
+      "interference_mw": 3.720368425112108e-14,
+      "interference_dbm": -134.2941405015296,
+      "sinr_db": -5.321903491512021,
+      "contributions": [
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 1,
+          "component": "shoulder",
+          "region": "passband",
+          "low_hz": 12135000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 1.9024637129208985e-21,
+          "response_power": 1.0,
+          "power_mw": 1.9024637129208984e-14
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 2,
+          "component": "shoulder",
+          "region": "skirt",
+          "low_hz": 12145000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 1.9024637129208985e-21,
+          "response_power": 0.001,
+          "power_mw": 1.9024637129208984e-17
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 1,
+          "rx_segment_id": 2,
+          "component": "main",
+          "region": "skirt",
+          "low_hz": 12155000000.0,
+          "high_hz": 12165000000.0,
+          "psd_mw_hz": 1.8160022484782887e-18,
+          "response_power": 0.001,
+          "power_mw": 1.8160022484782886e-14
+        }
+      ],
+      "by_emission_mw": {
+        "system_b": 3.720368425112108e-14
+      },
+      "band_matrix_mw": {
+        "upper": {
+          "lower": 3.720368425112108e-14
+        }
+      }
+    },
+    {
+      "timestamp": "2026-06-15T12:03:20Z",
+      "link_id": "system_a_rx_a",
+      "receiver_id": "rx_a",
+      "station_id": "rx_a",
+      "desired_emission_id": "system_a",
+      "receiver_band": "lower",
+      "status": "valid",
+      "visible_emission_ids": [
+        "system_a",
+        "system_b"
+      ],
+      "missing_emission_ids": [],
+      "geometry_by_satellite": {
+        "system_a": {
+          "range_km": 1501.8087665357943,
+          "elevation_deg": 15.317642427115299,
+          "visible": true
+        },
+        "system_b": {
+          "range_km": 1708.273175483148,
+          "elevation_deg": 13.515269031672277,
+          "visible": true
+        }
+      },
+      "received_spectrum": [
+        {
+          "emission_id": "system_a",
+          "segment_id": 0,
+          "component": "main",
+          "low_hz": 11905000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 2.14234178389764e-18
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 0,
+          "component": "shoulder",
+          "low_hz": 12135000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 1.4233653258366267e-21
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 1,
+          "component": "main",
+          "low_hz": 12155000000.0,
+          "high_hz": 12395000000.0,
+          "psd_mw_hz": 1.35524053205236e-18
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 2,
+          "component": "shoulder",
+          "low_hz": 12395000000.0,
+          "high_hz": 12415000000.0,
+          "psd_mw_hz": 1.2900792260334831e-21
+        }
+      ],
+      "equivalent_bandwidth_hz": 240040000.0,
+      "noise_mw": 2.4003999999999956e-09,
+      "signal_mw": 5.141620281354335e-10,
+      "desired_shoulder_mw": 0.0,
+      "interference_mw": 2.7800292232148234e-14,
+      "interference_dbm": -135.55950638825004,
+      "sinr_db": -6.691886478572648,
+      "contributions": [
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 1,
+          "component": "shoulder",
+          "region": "passband",
+          "low_hz": 12135000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 1.4233653258366267e-21,
+          "response_power": 1.0,
+          "power_mw": 1.4233653258366267e-14
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 2,
+          "component": "shoulder",
+          "region": "skirt",
+          "low_hz": 12145000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 1.4233653258366267e-21,
+          "response_power": 0.001,
+          "power_mw": 1.4233653258366268e-17
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 1,
+          "rx_segment_id": 2,
+          "component": "main",
+          "region": "skirt",
+          "low_hz": 12155000000.0,
+          "high_hz": 12165000000.0,
+          "psd_mw_hz": 1.35524053205236e-18,
+          "response_power": 0.001,
+          "power_mw": 1.35524053205236e-14
+        }
+      ],
+      "by_emission_mw": {
+        "system_b": 2.7800292232148234e-14
+      },
+      "band_matrix_mw": {
+        "upper": {
+          "lower": 2.7800292232148234e-14
+        }
+      }
+    },
+    {
+      "timestamp": "2026-06-15T12:03:40Z",
+      "link_id": "system_a_rx_a",
+      "receiver_id": "rx_a",
+      "station_id": "rx_a",
+      "desired_emission_id": "system_a",
+      "receiver_band": "lower",
+      "status": "valid",
+      "visible_emission_ids": [
+        "system_a",
+        "system_b"
+      ],
+      "missing_emission_ids": [],
+      "geometry_by_satellite": {
+        "system_a": {
+          "range_km": 1632.0788397375675,
+          "elevation_deg": 12.911930083052473,
+          "visible": true
+        },
+        "system_b": {
+          "range_km": 1836.167617975625,
+          "elevation_deg": 11.42300640385348,
+          "visible": true
+        }
+      },
+      "received_spectrum": [
+        {
+          "emission_id": "system_a",
+          "segment_id": 0,
+          "component": "main",
+          "low_hz": 11905000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 1.5685152961401942e-18
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 0,
+          "component": "shoulder",
+          "low_hz": 12135000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 1.062713950995012e-21
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 1,
+          "component": "main",
+          "low_hz": 12155000000.0,
+          "high_hz": 12395000000.0,
+          "psd_mw_hz": 1.0090585854753917e-18
+        },
+        {
+          "emission_id": "system_b",
+          "segment_id": 2,
+          "component": "shoulder",
+          "low_hz": 12395000000.0,
+          "high_hz": 12415000000.0,
+          "psd_mw_hz": 9.576711003432848e-22
+        }
+      ],
+      "equivalent_bandwidth_hz": 240040000.0,
+      "noise_mw": 2.4003999999999956e-09,
+      "signal_mw": 3.764436710736466e-10,
+      "desired_shoulder_mw": 0.0,
+      "interference_mw": 2.0728352504213985e-14,
+      "interference_dbm": -136.83435214392492,
+      "sinr_db": -8.045873683732783,
+      "contributions": [
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 1,
+          "component": "shoulder",
+          "region": "passband",
+          "low_hz": 12135000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 1.062713950995012e-21,
+          "response_power": 1.0,
+          "power_mw": 1.0627139509950119e-14
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 0,
+          "rx_segment_id": 2,
+          "component": "shoulder",
+          "region": "skirt",
+          "low_hz": 12145000000.0,
+          "high_hz": 12155000000.0,
+          "psd_mw_hz": 1.062713950995012e-21,
+          "response_power": 0.001,
+          "power_mw": 1.062713950995012e-17
+        },
+        {
+          "emission_id": "system_b",
+          "system_id": "system_b",
+          "satellite_id": "system_b",
+          "receiver_id": "rx_a",
+          "source_band": "upper",
+          "receiver_band": "lower",
+          "channel_relation": "separated",
+          "main_overlap_hz": 0.0,
+          "guard_hz": 10000000.0,
+          "tx_segment_id": 1,
+          "rx_segment_id": 2,
+          "component": "main",
+          "region": "skirt",
+          "low_hz": 12155000000.0,
+          "high_hz": 12165000000.0,
+          "psd_mw_hz": 1.0090585854753917e-18,
+          "response_power": 0.001,
+          "power_mw": 1.0090585854753917e-14
+        }
+      ],
+      "by_emission_mw": {
+        "system_b": 2.0728352504213985e-14
+      },
+      "band_matrix_mw": {
+        "upper": {
+          "lower": 2.0728352504213985e-14
+        }
+      }
+    },
+    {
+      "timestamp": "2026-06-15T12:04:00Z",
+      "link_id": "system_a_rx_a",
+      "receiver_id": "rx_a",
+      "station_id": "rx_a",
+      "desired_emission_id": "system_a",
+      "receiver_band": "lower",
+      "status": "valid",
+      "visible_emission_ids": [
+        "system_a"
+      ],
+      "missing_emission_ids": [],
+      "geometry_by_satellite": {
+        "system_a": {
+          "range_km": 1763.5401063659017,
+          "elevation_deg": 10.773720631089773,
+          "visible": true
+        },
+        "system_b": {
+          "range_km": 1965.2770406940285,
+          "elevation_deg": 9.522820172400262,
+          "visible": false
+        }
+      },
+      "received_spectrum": [
+        {
+          "emission_id": "system_a",
+          "segment_id": 0,
+          "component": "main",
+          "low_hz": 11905000000.0,
+          "high_hz": 12145000000.0,
+          "psd_mw_hz": 1.148652754287543e-18
+        }
+      ],
+      "equivalent_bandwidth_hz": 240040000.0,
+      "noise_mw": 2.4003999999999956e-09,
+      "signal_mw": 2.7567666102901034e-10,
+      "desired_shoulder_mw": 0.0,
+      "interference_mw": 0.0,
+      "interference_dbm": null,
+      "sinr_db": -9.398836180940577,
+      "contributions": [],
+      "by_emission_mw": {
+        "system_b": 0.0
+      },
+      "band_matrix_mw": {
+        "upper": {
+          "lower": 0.0
+        }
+      }
+    },
+    {
+      "timestamp": "2026-06-15T12:04:20Z",
+      "link_id": "system_a_rx_a",
+      "receiver_id": "rx_a",
+      "station_id": "rx_a",
+      "desired_emission_id": "system_a",
+      "receiver_band": "lower",
+      "status": "target_not_visible",
+      "visible_emission_ids": [],
+      "missing_emission_ids": [],
+      "geometry_by_satellite": {
+        "system_a": {
+          "range_km": 1895.8917791463018,
+          "elevation_deg": 8.8490744805549,
+          "visible": false
+        },
+        "system_b": {
+          "range_km": 2095.32609788296,
+          "elevation_deg": 7.781343359794355,
+          "visible": false
+        }
+      },
+      "received_spectrum": [],
+      "equivalent_bandwidth_hz": 240040000.0,
+      "noise_mw": 2.4003999999999956e-09,
+      "signal_mw": null,
+      "desired_shoulder_mw": null,
+      "interference_mw": null,
+      "interference_dbm": null,
+      "sinr_db": null,
+      "contributions": [],
+      "by_emission_mw": null,
+      "band_matrix_mw": null
+    },
+    {
+      "timestamp": "2026-06-15T12:04:40Z",
+      "link_id": "system_a_rx_a",
+      "receiver_id": "rx_a",
+      "station_id": "rx_a",
+      "desired_emission_id": "system_a",
+      "receiver_band": "lower",
+      "status": "target_not_visible",
+      "visible_emission_ids": [],
+      "missing_emission_ids": [],
+      "geometry_by_satellite": {
+        "system_a": {
+          "range_km": 2028.9058670046695,
+          "elevation_deg": 7.097222179105438,
+          "visible": false
+        },
+        "system_b": {
+          "range_km": 2226.098621480831,
+          "elevation_deg": 6.172141746724222,
+          "visible": false
+        }
+      },
+      "received_spectrum": [],
+      "equivalent_bandwidth_hz": 240040000.0,
+      "noise_mw": 2.4003999999999956e-09,
+      "signal_mw": null,
+      "desired_shoulder_mw": null,
+      "interference_mw": null,
+      "interference_dbm": null,
+      "sinr_db": null,
+      "contributions": [],
+      "by_emission_mw": null,
+      "band_matrix_mw": null
+    }
+  ]
+}
